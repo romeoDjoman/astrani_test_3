@@ -56,6 +56,7 @@ import {
   setReviewApprovalInDb,
   updateContactStatusInDb,
   updateOrderReturnInDb,
+  adjustStockForOrderInDb,
   updateOrderStatusInDb,
   upsertProductInDb,
 } from '../lib/firestoreService';
@@ -424,11 +425,86 @@ export function BackOfficeView({
     }
   };
 
+  const downloadCsvFile = (filename: string, headers: string[], rows: (string | number | null | undefined)[][]) => {
+    const safeCell = (val: string | number | null | undefined) => {
+      const str = String(val ?? '');
+      // Mitigate CSV formula injection in spreadsheet tools
+      const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+    const csv = [headers.map(safeCell).join(';'), ...rows.map((r) => r.map(safeCell).join(';'))].join('\r\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportCatalogCsv = () => {
+    downloadCsvFile(
+      `astrani-catalogue-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['SKU', 'Nom FR', 'Catégorie', 'Collection', 'Genre', 'Prix EUR', 'Promo EUR', 'Stock'],
+      products.map((p) => [
+        p.sku,
+        p.name.fr,
+        getCategoryLabel(p.category, 'fr', draftSettings.categories),
+        p.collection,
+        p.gender,
+        p.priceEur,
+        p.salePriceEur ?? '',
+        p.stock,
+      ])
+    );
+    notify('Catalogue exporté en CSV.');
+  };
+
+  const handleExportOrdersCsv = () => {
+    downloadCsvFile(
+      `astrani-commandes-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Référence', 'Date', 'Client', 'Email', 'Téléphone', 'Ville', 'Pays', 'Sous-total EUR', 'Remise EUR', 'Code promo', 'Livraison EUR', 'Total EUR', 'Devise', 'Paiement', 'Statut', 'Suivi'],
+      orders.map((o) => [
+        o.reference,
+        o.createdAt.slice(0, 10),
+        o.customerName,
+        o.customerEmail,
+        o.customerPhone,
+        o.city,
+        o.countryCode,
+        o.subtotalEur,
+        o.discountEur ?? 0,
+        o.promoCode ?? '',
+        o.shippingEur,
+        o.totalEur,
+        o.currency,
+        o.paymentMethod,
+        ORDER_STATUS_LABELS[o.status].fr,
+        o.trackingCode,
+      ])
+    );
+    notify('Commandes exportées en CSV.');
+  };
+
   const handleOrderStatus = async (order: OrderRecord, status: OrderStatus) => {
     try {
       await updateOrderStatusInDb(order, status, `Statut mis à jour : ${ORDER_STATUS_LABELS[status].fr}`);
+      const prevCommitted = ['paid', 'preparing', 'shipped', 'delivered'].includes(order.status);
+      const nextCommitted = ['paid', 'preparing', 'shipped', 'delivered'].includes(status);
+      let stockNote = '';
+      if (!prevCommitted && nextCommitted) {
+        const updatedProducts = await adjustStockForOrderInDb(order, -1, products);
+        onProductsChanged(updatedProducts);
+        stockNote = ' (stock décrémenté)';
+      } else if (prevCommitted && status === 'cancelled') {
+        const updatedProducts = await adjustStockForOrderInDb(order, 1, products);
+        onProductsChanged(updatedProducts);
+        stockNote = ' (stock réintégré)';
+      }
       await loadAdminData();
-      notify(`Commande ${order.reference} passée en « ${ORDER_STATUS_LABELS[status].fr} ».`);
+      notify(`Commande ${order.reference} passée en « ${ORDER_STATUS_LABELS[status].fr} »${stockNote}.`);
     } catch (err) {
       fail(err);
     }
@@ -861,6 +937,14 @@ export function BackOfficeView({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={handleExportCatalogCsv}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-[#38251A]/15 text-[#38251A] text-[13px] font-medium hover:bg-[#EFE8DC] cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setSection('media')}
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#EFE8DC] text-[#38251A] text-[13px] font-medium hover:bg-[#E4D9C7] cursor-pointer"
                     >
@@ -1202,7 +1286,28 @@ export function BackOfficeView({
                                 `${p.priceEur} €`
                               )}
                             </td>
-                            <td className="px-4 py-3 tabular-nums">{p.stock}</td>
+                            <td className="px-4 py-3 tabular-nums whitespace-nowrap">
+                              <span
+                                className={
+                                  p.stock <= 0
+                                    ? 'font-semibold text-red-700'
+                                    : p.stock <= 3
+                                    ? 'font-semibold text-[#965A2B]'
+                                    : 'text-[#38251A]'
+                                }
+                              >
+                                {p.stock}
+                              </span>
+                              {p.stock <= 0 ? (
+                                <span className="ml-2 text-[10.5px] uppercase tracking-wider font-semibold text-red-700">
+                                  Rupture
+                                </span>
+                              ) : p.stock <= 3 ? (
+                                <span className="ml-2 text-[10.5px] uppercase tracking-wider font-semibold text-[#965A2B]">
+                                  Faible
+                                </span>
+                              ) : null}
+                            </td>
                             <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                               <button
                                 type="button"
@@ -1854,7 +1959,17 @@ export function BackOfficeView({
           {/* ORDERS */}
           {section === 'orders' && (
             <div className="space-y-5">
-              <h1 className="font-display text-[30px] text-[#38251A]">Commandes & Statuts</h1>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="font-display text-[30px] text-[#38251A]">Commandes & Statuts</h1>
+                <button
+                  type="button"
+                  onClick={handleExportOrdersCsv}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#38251A]/15 text-[#38251A] text-[13px] font-medium hover:bg-[#EFE8DC] cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Export CSV ({orders.length})</span>
+                </button>
+              </div>
               <div className="bg-cream-soft rounded-3xl border border-transparent overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13px]">

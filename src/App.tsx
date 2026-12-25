@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowRight, ChevronLeft, ChevronRight, ShieldCheck, X } from 'lucide-react';
 import {
   CartItem,
@@ -25,6 +25,7 @@ import {
 import { useScrollMetrics } from './hooks/useMotion';
 import { ParallaxFrame, Reveal } from './components/Reveal';
 import {
+  createOrderInDb,
   fetchOrdersForUser,
   fetchProductsFromDb,
   fetchPromotionsFromDb,
@@ -35,6 +36,7 @@ import {
 import { useAuth } from './context/AuthContext';
 import { DEFAULT_WHATSAPP_NUMBER, buildWhatsAppUrl } from './utils/format';
 import { currencyForCountry, inferClientCountry, localeForCountry } from './utils/geo';
+import { applyRouteSeo, buildPathForRoute, parseLocationToRoute } from './utils/seo';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { HomeShowcase } from './components/HomeShowcase';
@@ -49,8 +51,11 @@ import { ShippingView } from './components/ShippingView';
 import { ConciergeView } from './components/ConciergeView';
 import { AccountView } from './components/AccountView';
 import { CmsPageView } from './components/CmsPageView';
-import { BackOfficeView } from './components/BackOfficeView';
 import { CollectionView } from './components/CollectionView';
+
+const BackOfficeView = lazy(() =>
+  import('./components/BackOfficeView').then((m) => ({ default: m.BackOfficeView }))
+);
 
 const STORAGE_CART = 'astrani_cart_v2';
 const STORAGE_PREFS = 'astrani_prefs_v2';
@@ -83,8 +88,13 @@ export function App() {
   const { user, isAdmin, favorites, toggleFavorite, authError, clearAuthError } = useAuth();
   const { scrollY } = useScrollMetrics();
 
-  const [route, setRoute] = useState<RouteView>('boutique');
-  const [activePageSlug, setActivePageSlug] = useState<string>('mentions-legales');
+  const initialLoc = useMemo(
+    () => (typeof window !== 'undefined' ? parseLocationToRoute(window.location.pathname) : { route: 'boutique' as RouteView }),
+    []
+  );
+  const [route, setRoute] = useState<RouteView>(initialLoc.route);
+  const [activePageSlug, setActivePageSlug] = useState<string>(initialLoc.pageSlug || 'mentions-legales');
+  const [pendingProductSlug, setPendingProductSlug] = useState<string | null>(initialLoc.productSlug || null);
 
   const [detectedCountryCode, setDetectedCountryCode] = useState<string | null>(
     () => inferClientCountry().countryCode
@@ -143,7 +153,7 @@ export function App() {
   const [pages, setPages] = useState<CmsPage[]>(INITIAL_CMS_PAGES);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
 
-  const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>(initialLoc.gender || 'all');
   const [slideIdx, setSlideIdx] = useState(0);
   const [heroSwitched, setHeroSwitched] = useState(false);
 
@@ -392,9 +402,37 @@ export function App() {
       setOrders([]);
       return;
     }
-    fetchOrdersForUser(user.uid)
-      .then((list) => setOrders(list))
-      .catch(() => setOrders([]));
+    let cancelled = false;
+    (async () => {
+      // Auto-migrate any guest orders created on this browser before sign-in
+      try {
+        const raw = localStorage.getItem('astrani_guest_orders_v1');
+        if (raw) {
+          const guestOrders = JSON.parse(raw) as OrderRecord[];
+          if (Array.isArray(guestOrders) && guestOrders.length > 0) {
+            const remaining: OrderRecord[] = [];
+            for (const ord of guestOrders) {
+              if (!ord || !ord.reference) continue;
+              try {
+                await createOrderInDb({ ...ord, userId: user.uid }, user.uid);
+              } catch {
+                remaining.push(ord);
+              }
+            }
+            if (remaining.length > 0) {
+              localStorage.setItem('astrani_guest_orders_v1', JSON.stringify(remaining));
+            } else {
+              localStorage.removeItem('astrani_guest_orders_v1');
+            }
+          }
+        }
+      } catch {}
+      const list = await fetchOrdersForUser(user.uid).catch(() => []);
+      if (!cancelled) setOrders(list);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [user]);
 
   useEffect(() => {
@@ -456,10 +494,25 @@ export function App() {
     }
   }, [settings.cookieConfig?.retentionDays, gdprConsented]);
 
+  // Capture UTM attribution tags in sessionStorage for campaign analytics (GDPR-gated when reported)
+  useEffect(() => {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const src = qs.get('utm_source');
+      const camp = qs.get('utm_campaign');
+      if (src) sessionStorage.setItem('astrani_utm_source', src.slice(0, 32));
+      if (camp) sessionStorage.setItem('astrani_utm_campaign', camp.slice(0, 32));
+    } catch {}
+  }, []);
+
   // GDPR-gated analytics: page views (skip Back-Office route)
   useEffect(() => {
     if (!gdprPrefs.analytics || route === 'gestion') return;
-    const path = route === 'page' ? `/page/${activePageSlug}` : `/${route}`;
+    let path = route === 'page' ? `/page/${activePageSlug}` : `/${route}`;
+    try {
+      const src = sessionStorage.getItem('astrani_utm_source');
+      if (src) path = `${path}?utm=${encodeURIComponent(src)}`.slice(0, 120);
+    } catch {}
     void trackAnalyticsEvent({ type: 'page_view', path, locale });
   }, [route, activePageSlug, gdprPrefs.analytics, locale]);
 
@@ -528,26 +581,98 @@ export function App() {
     setCart((prev) => prev.filter((it) => it.key !== key));
   };
 
+  const pushUrl = (nextPath: string) => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+  };
+
   const handleNavigate = (next: RouteView) => {
     setRoute(next);
+    setSelectedProduct(null);
+    pushUrl(buildPathForRoute(next, { gender: genderFilter, pageSlug: activePageSlug }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectCollectionGender = (gender: GenderFilter) => {
     setGenderFilter(gender);
     setRoute('collection');
+    setSelectedProduct(null);
+    pushUrl(buildPathForRoute('collection', { gender }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenPage = (slug: string) => {
     setActivePageSlug(slug);
     setRoute('page');
+    setSelectedProduct(null);
+    pushUrl(buildPathForRoute('page', { pageSlug: slug }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectProduct = (product: Product) => {
+    setSelectedProduct(product);
+    pushUrl(buildPathForRoute(route, { productSlug: product.slug || product.sku || product.id }));
+  };
+
+  const handleCloseProduct = () => {
+    setSelectedProduct(null);
+    pushUrl(buildPathForRoute(route, { gender: genderFilter, pageSlug: activePageSlug }));
   };
 
   const currentSlide = settings.heroSlides[slideIdx] || settings.heroSlides[0];
   const activeCmsPage = pages.find((p) => p.slug === activePageSlug) || null;
   const heroScale = 1 + Math.min(0.035, scrollY * 0.000045);
+
+  // Open product modal automatically when visiting a direct /produit/:slug URL
+  useEffect(() => {
+    if (!pendingProductSlug || products.length === 0) return;
+    const match = products.find(
+      (p) =>
+        p.slug === pendingProductSlug ||
+        p.sku === pendingProductSlug ||
+        p.id === pendingProductSlug
+    );
+    if (match) {
+      setSelectedProduct(match);
+      setPendingProductSlug(null);
+    }
+  }, [pendingProductSlug, products]);
+
+  // Browser back/forward navigation support
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseLocationToRoute(window.location.pathname);
+      setRoute(parsed.route);
+      if (parsed.gender) setGenderFilter(parsed.gender);
+      if (parsed.pageSlug) setActivePageSlug(parsed.pageSlug);
+      if (parsed.productSlug) {
+        const match = products.find(
+          (p) =>
+            p.slug === parsed.productSlug ||
+            p.sku === parsed.productSlug ||
+            p.id === parsed.productSlug
+        );
+        setSelectedProduct(match || null);
+      } else {
+        setSelectedProduct(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [products]);
+
+  // Dynamic SEO metadata + Schema.org JSON-LD per route/product/locale
+  useEffect(() => {
+    applyRouteSeo({
+      route,
+      locale,
+      genderFilter,
+      activePage: activeCmsPage,
+      selectedProduct,
+    });
+  }, [route, locale, genderFilter, activeCmsPage, selectedProduct]);
 
   // Maintenance screen for non-admins (except when navigating to Back-Office to sign in)
   if (settings.maintenanceMode && !isAdmin && route !== 'gestion') {
@@ -913,7 +1038,7 @@ export function App() {
               categories={settings.categories}
               favorites={favorites}
               onToggleFavorite={(id) => toggleFavorite(id)}
-              onSelectProduct={setSelectedProduct}
+              onSelectProduct={handleSelectProduct}
               onQuickAdd={handleQuickAdd}
               onExploreCollection={handleSelectCollectionGender}
             />
@@ -1091,7 +1216,7 @@ export function App() {
             onGenderFilterChange={setGenderFilter}
             favorites={favorites}
             onToggleFavorite={(id) => toggleFavorite(id)}
-            onSelectProduct={setSelectedProduct}
+            onSelectProduct={handleSelectProduct}
             onQuickAdd={handleQuickAdd}
           />
         )}
@@ -1108,7 +1233,7 @@ export function App() {
             onGenderFilterChange={setGenderFilter}
             favorites={favorites}
             onToggleFavorite={(id) => toggleFavorite(id)}
-            onSelectProduct={setSelectedProduct}
+            onSelectProduct={handleSelectProduct}
             onQuickAdd={handleQuickAdd}
           />
         )}
@@ -1155,25 +1280,33 @@ export function App() {
             currency={currency}
             fxRates={settings.currencyRates}
             products={products}
-            onSelectProduct={setSelectedProduct}
+            onSelectProduct={handleSelectProduct}
             onOpenInvoice={setInvoiceOrder}
             onGoToShop={() => handleNavigate('boutique')}
           />
         )}
 
         {route === 'gestion' && (
-          <BackOfficeView
-            locale={locale}
-            currency={currency}
-            products={products}
-            settings={settings}
-            onProductsChanged={setProducts}
-            onSettingsChanged={setSettings}
-            onPagesChanged={setPages}
-            onPromotionsChanged={setPromotions}
-            onOpenInvoice={setInvoiceOrder}
-            onRefreshStorefront={refreshStorefrontFromDb}
-          />
+          <Suspense
+            fallback={
+              <div className="max-w-[1400px] mx-auto px-6 py-24 text-center text-[14px] text-[#63554A]">
+                {locale === 'fr' ? 'Chargement de l’espace gestion…' : 'Loading back-office…'}
+              </div>
+            }
+          >
+            <BackOfficeView
+              locale={locale}
+              currency={currency}
+              products={products}
+              settings={settings}
+              onProductsChanged={setProducts}
+              onSettingsChanged={setSettings}
+              onPagesChanged={setPages}
+              onPromotionsChanged={setPromotions}
+              onOpenInvoice={setInvoiceOrder}
+              onRefreshStorefront={refreshStorefrontFromDb}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1199,17 +1332,19 @@ export function App() {
         currency={currency}
         fxRates={settings.currencyRates}
         categories={settings.categories}
-        onSelectProduct={setSelectedProduct}
+        onSelectProduct={handleSelectProduct}
       />
 
       <ProductDetailModal
         product={selectedProduct}
+        allProducts={products}
         locale={locale}
         currency={currency}
         warehouseMode={settings.warehouseMode}
         settings={settings}
-        onClose={() => setSelectedProduct(null)}
+        onClose={handleCloseProduct}
         onAddToCart={handleAddToCart}
+        onSelectProduct={handleSelectProduct}
       />
 
       <CartCheckoutDrawer

@@ -63,6 +63,8 @@ export function ProductCard({
               key={displayImage}
               src={displayImage}
               alt={product.name[locale]}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
               style={
@@ -79,6 +81,8 @@ export function ProductCard({
                 src={hoverImage}
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setLifeFailed(true)}
                 className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-0 scale-[1.02] transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:opacity-100 group-hover:scale-100"

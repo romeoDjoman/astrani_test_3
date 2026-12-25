@@ -485,6 +485,38 @@ export async function updateOrderStatusInDb(
   }
 }
 
+/**
+ * Admin-only stock adjustment when confirming payment/prep (direction = -1)
+ * or cancelling a confirmed order (direction = +1).
+ */
+export async function adjustStockForOrderInDb(
+  order: OrderRecord,
+  direction: -1 | 1,
+  products: Product[]
+): Promise<Product[]> {
+  const bySku = new Map<string, Product>();
+  for (const p of products) {
+    if (p.sku) bySku.set(p.sku.toUpperCase(), p);
+  }
+  const updates = new Map<string, number>();
+  for (const item of order.items || []) {
+    const prod = bySku.get((item.sku || '').toUpperCase());
+    if (!prod) continue;
+    const prev = updates.get(prod.id) ?? prod.stock;
+    updates.set(prod.id, Math.max(0, Math.min(100000, prev + direction * Math.max(0, Number(item.quantity) || 0))));
+  }
+  if (updates.size === 0) return products;
+  const nextProducts = products.map((p) =>
+    updates.has(p.id) ? { ...p, stock: updates.get(p.id)! } : p
+  );
+  await Promise.allSettled(
+    nextProducts
+      .filter((p) => updates.has(p.id))
+      .map((p) => upsertProductInDb(p))
+  );
+  return nextProducts;
+}
+
 /* ---------- RETURNS ---------- */
 export async function fetchReturnsForUser(uid: string): Promise<OrderReturn[]> {
   try {

@@ -1,0 +1,21 @@
+{
+  "name": "ASTRANI | Souliers et maroquineries ivoiriens",
+  "short_name": "ASTRANI",
+  "description": "Maison ivoirienne de souliers, maroquinerie et accessoires haut de gamme pour homme et femme.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF6EE",
+  "theme_color": "#38251A",
+  "icons": [
+    {
+      "src": "/favicon-astrani-compressed.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/aistudio/fav_astrani-2_03283910.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

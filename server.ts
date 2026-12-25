@@ -25,11 +25,143 @@ const CINETPAY_LIVE_BASE = 'https://api.cinetpay.co';
 const CINETPAY_SANDBOX_BASE = 'https://api.cinetpay.net';
 
 interface CheckoutLineInput {
+  productId?: string;
+  sku?: string;
   name: string;
   quantity: number;
   unitEur: number;
   size?: string;
   colorway?: string;
+}
+
+const FIREBASE_APP_CONFIG = (() => {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        projectId?: string;
+        firestoreDatabaseId?: string;
+      };
+    }
+  } catch {}
+  return { projectId: '', firestoreDatabaseId: '(default)' };
+})();
+
+const FIRESTORE_REST_BASE =
+  FIREBASE_APP_CONFIG.projectId
+    ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_APP_CONFIG.projectId)}/databases/${encodeURIComponent(FIREBASE_APP_CONFIG.firestoreDatabaseId || '(default)')}/documents`
+    : '';
+
+function firestoreNumber(field: unknown): number | null {
+  if (!field || typeof field !== 'object') return null;
+  const f = field as { doubleValue?: number | string; integerValue?: number | string };
+  if (f.doubleValue !== undefined) {
+    const n = Number(f.doubleValue);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (f.integerValue !== undefined) {
+    const n = Number(f.integerValue);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function firestoreString(field: unknown): string | null {
+  if (!field || typeof field !== 'object') return null;
+  const f = field as { stringValue?: string };
+  return typeof f.stringValue === 'string' ? f.stringValue : null;
+}
+
+function firestoreBool(field: unknown): boolean | null {
+  if (!field || typeof field !== 'object') return null;
+  const f = field as { booleanValue?: boolean };
+  return typeof f.booleanValue === 'boolean' ? f.booleanValue : null;
+}
+
+async function fetchAuthoritativeProductPriceEur(productId: string): Promise<number | null> {
+  if (!FIRESTORE_REST_BASE || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const resp = await fetch(`${FIRESTORE_REST_BASE}/products/${encodeURIComponent(productId)}`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const doc = (await resp.json()) as { fields?: Record<string, unknown> };
+    const priceEur = firestoreNumber(doc.fields?.priceEur);
+    const salePriceEur = firestoreNumber(doc.fields?.salePriceEur);
+    if (priceEur === null || priceEur <= 0) return null;
+    if (salePriceEur !== null && salePriceEur > 0 && salePriceEur < priceEur) {
+      return Math.round(salePriceEur * 100) / 100;
+    }
+    return Math.round(priceEur * 100) / 100;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchAuthoritativePromoDiscountEur(
+  rawCode: string,
+  subtotalEur: number
+): Promise<number | null> {
+  const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!FIRESTORE_REST_BASE || !code || code.length < 2 || code.length > 40) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const resp = await fetch(`${FIRESTORE_REST_BASE}/promoCodes/${encodeURIComponent(code)}`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const doc = (await resp.json()) as { fields?: Record<string, unknown> };
+    const isActive = firestoreBool(doc.fields?.isActive);
+    if (!isActive) return 0;
+    const expiryDate = firestoreString(doc.fields?.expiryDate);
+    if (expiryDate && !Number.isNaN(Date.parse(expiryDate)) && Date.now() > Date.parse(expiryDate) + 86400000) {
+      return 0;
+    }
+    const minCartEur = firestoreNumber(doc.fields?.minCartEur) ?? 0;
+    if (subtotalEur < minCartEur) return 0;
+    const type = firestoreString(doc.fields?.type);
+    const value = firestoreNumber(doc.fields?.value) ?? 0;
+    if (type === 'percentage' && value > 0 && value <= 100) {
+      return Math.round(((subtotalEur * value) / 100) * 100) / 100;
+    }
+    if (type === 'fixed' && value > 0) {
+      return Math.min(subtotalEur, Math.round(value * 100) / 100);
+    }
+    return 0;
+  } catch {
+    return null;
+  }
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    const key = `${req.path}:${ip}`;
+    const now = Date.now();
+    const existing = rateBuckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      if (rateBuckets.size > 2000) {
+        for (const [k, v] of rateBuckets.entries()) {
+          if (v.resetAt <= now) rateBuckets.delete(k);
+        }
+      }
+      next();
+      return;
+    }
+    if (existing.count >= maxRequests) {
+      res.status(429).json({ error: 'Trop de requêtes. Veuillez patienter une minute.' });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
 }
 
 interface CinetpayTokenCache {
@@ -129,14 +261,15 @@ function isValidOrderRef(ref: string): boolean {
   return /^[A-Za-z0-9_-]{4,60}$/.test(ref);
 }
 
-function validateAndComputeTotals(body: Record<string, unknown>): {
+async function validateAndComputeTotals(body: Record<string, unknown>): Promise<{
   error?: string;
   items: CheckoutLineInput[];
   subtotalEur: number;
   discountEur: number;
   shippingEur: number;
   totalEur: number;
-} {
+  verifiedServerPrices: boolean;
+}> {
   const rawItems = body.items;
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 50) {
     return {
@@ -146,31 +279,59 @@ function validateAndComputeTotals(body: Record<string, unknown>): {
       discountEur: 0,
       shippingEur: 0,
       totalEur: 0,
+      verifiedServerPrices: false,
     };
   }
 
   const items: CheckoutLineInput[] = [];
   let subtotalEur = 0;
+  let allPricesVerified = true;
 
   for (const raw of rawItems) {
     if (!raw || typeof raw !== 'object') {
-      return { error: 'Article invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0 };
+      return { error: 'Article invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0, verifiedServerPrices: false };
     }
     const r = raw as Record<string, unknown>;
+    const productId = sanitizeText(r.productId, 128);
+    const sku = sanitizeText(r.sku, 64);
     const name = sanitizeText(r.name, 140);
     const quantity = Number(r.quantity);
-    const unitEur = Number(r.unitEur);
+    let unitEur = Number(r.unitEur);
 
     if (!name || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
-      return { error: 'Quantité ou libellé invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0 };
+      return { error: 'Quantité ou libellé invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0, verifiedServerPrices: false };
     }
     if (!Number.isFinite(unitEur) || unitEur <= 0 || unitEur > 5000) {
-      return { error: 'Montant unitaire invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0 };
+      return { error: 'Montant unitaire invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0, verifiedServerPrices: false };
+    }
+
+    if (productId) {
+      const serverPrice = await fetchAuthoritativeProductPriceEur(productId);
+      if (serverPrice !== null) {
+        if (Math.abs(serverPrice - unitEur) > 0.5) {
+          return {
+            error: 'Le tarif d’un article a changé. Actualisez votre panier avant de payer.',
+            items: [],
+            subtotalEur: 0,
+            discountEur: 0,
+            shippingEur: 0,
+            totalEur: 0,
+            verifiedServerPrices: true,
+          };
+        }
+        unitEur = serverPrice;
+      } else {
+        allPricesVerified = false;
+      }
+    } else {
+      allPricesVerified = false;
     }
 
     const roundedUnit = Math.round(unitEur * 100) / 100;
     subtotalEur += roundedUnit * quantity;
     items.push({
+      productId: productId || undefined,
+      sku: sku || undefined,
       name,
       quantity,
       unitEur: roundedUnit,
@@ -180,14 +341,25 @@ function validateAndComputeTotals(body: Record<string, unknown>): {
   }
 
   subtotalEur = Math.round(subtotalEur * 100) / 100;
-  const rawDiscount = Number(body.discountEur ?? 0);
+  let rawDiscount = Number(body.discountEur ?? 0);
+  const promoCode = sanitizeText(body.promoCode, 40);
   const rawShipping = Number(body.shippingEur ?? 0);
 
+  if (promoCode) {
+    const serverDiscount = await fetchAuthoritativePromoDiscountEur(promoCode, subtotalEur);
+    if (serverDiscount !== null) {
+      rawDiscount = serverDiscount;
+    }
+  } else if (rawDiscount > 0) {
+    // Reject arbitrary discounts submitted without a promo code
+    rawDiscount = 0;
+  }
+
   if (!Number.isFinite(rawDiscount) || rawDiscount < 0 || rawDiscount > subtotalEur) {
-    return { error: 'Remise invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0 };
+    return { error: 'Remise invalide.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0, verifiedServerPrices: allPricesVerified };
   }
   if (!Number.isFinite(rawShipping) || rawShipping < 0 || rawShipping > 500) {
-    return { error: 'Frais de livraison invalides.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0 };
+    return { error: 'Frais de livraison invalides.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0, verifiedServerPrices: allPricesVerified };
   }
 
   const discountEur = Math.round(rawDiscount * 100) / 100;
@@ -195,10 +367,10 @@ function validateAndComputeTotals(body: Record<string, unknown>): {
   const totalEur = Math.round((Math.max(0, subtotalEur - discountEur) + shippingEur) * 100) / 100;
 
   if (totalEur <= 0 || totalEur > 50000) {
-    return { error: 'Montant total hors limites.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0 };
+    return { error: 'Montant total hors limites.', items: [], subtotalEur: 0, discountEur: 0, shippingEur: 0, totalEur: 0, verifiedServerPrices: allPricesVerified };
   }
 
-  return { items, subtotalEur, discountEur, shippingEur, totalEur };
+  return { items, subtotalEur, discountEur, shippingEur, totalEur, verifiedServerPrices: allPricesVerified };
 }
 
 function timingSafeHexEqual(a: string, b: string): boolean {
@@ -517,9 +689,19 @@ async function createServer() {
 
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PROD) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
+
+  const paymentLimiter = createRateLimiter(20, 60_000);
+  const notificationLimiter = createRateLimiter(10, 60_000);
+  app.use('/api/payments', paymentLimiter);
+  app.use('/api/notifications', notificationLimiter);
 
   // Stripe webhook requires the unparsed raw body for HMAC verification
   app.post(
@@ -678,7 +860,7 @@ async function createServer() {
       return;
     }
 
-    const totals = validateAndComputeTotals(body);
+    const totals = await validateAndComputeTotals(body);
     if (totals.error) {
       res.status(400).json({ error: totals.error });
       return;
@@ -848,7 +1030,7 @@ async function createServer() {
       return;
     }
 
-    const totals = validateAndComputeTotals(body);
+    const totals = await validateAndComputeTotals(body);
     if (totals.error) {
       res.status(400).json({ error: totals.error });
       return;
@@ -999,6 +1181,56 @@ async function createServer() {
   });
 
   // Direct download for compressed ASTRANI favicon (< 1 MB)
+  app.post('/api/notifications/order', async (req: Request, res: Response) => {
+    const resendKey = (process.env.RESEND_API_KEY || '').trim();
+    const fromEmail = (process.env.RESEND_FROM_EMAIL || 'Maison ASTRANI <contact@group-astrani.com>').trim();
+    if (!resendKey) {
+      res.status(200).json({ sent: false, reason: 'email_provider_not_configured' });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const to = sanitizeText(body.customerEmail, 160).toLowerCase();
+    const customerName = sanitizeText(body.customerName, 120);
+    const orderRef = sanitizeText(body.reference, 40);
+    const totalLabel = sanitizeText(body.totalLabel, 60);
+    const locale = body.locale === 'en' ? 'en' : 'fr';
+
+    if (!isValidEmail(to) || !isValidOrderRef(orderRef)) {
+      res.status(400).json({ sent: false, error: 'Paramètres e-mail invalides.' });
+      return;
+    }
+
+    const safeName = customerName.replace(/[<>&"]/g, '');
+    const safeTotal = totalLabel.replace(/[<>&"]/g, '');
+    const subject =
+      locale === 'fr'
+        ? `Confirmation de commande ${orderRef} — Maison ASTRANI`
+        : `Order confirmation ${orderRef} — Maison ASTRANI`;
+    const html =
+      locale === 'fr'
+        ? `<div style="font-family:Arial,sans-serif;color:#241913;max-width:600px;margin:0 auto;padding:24px;background:#FAF6EE;border-radius:16px;"><h1 style="font-size:22px;color:#38251A;">Merci pour votre commande ${safeName}</h1><p>Votre commande <strong>${orderRef}</strong> a bien été enregistrée.</p>${safeTotal ? `<p>Montant total : <strong>${safeTotal}</strong></p>` : ''}<p>Notre équipe Abidjan × Paris prépare votre pièce avec soin. Vous pouvez suivre votre commande sur <a href="https://www.group-astrani.com/livraison" style="color:#965A2B;">group-astrani.com/livraison</a>.</p><p style="font-size:12px;color:#63554A;margin-top:24px;">Maison ASTRANI · contact@group-astrani.com</p></div>`
+        : `<div style="font-family:Arial,sans-serif;color:#241913;max-width:600px;margin:0 auto;padding:24px;background:#FAF6EE;border-radius:16px;"><h1 style="font-size:22px;color:#38251A;">Thank you for your order ${safeName}</h1><p>Your order <strong>${orderRef}</strong> has been received.</p>${safeTotal ? `<p>Total: <strong>${safeTotal}</strong></p>` : ''}<p>Our Abidjan × Paris atelier is carefully preparing your piece. Track your order at <a href="https://www.group-astrani.com/livraison" style="color:#965A2B;">group-astrani.com/livraison</a>.</p><p style="font-size:12px;color:#63554A;margin-top:24px;">Maison ASTRANI · contact@group-astrani.com</p></div>`;
+
+    try {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ from: fromEmail, to: [to], subject, html }),
+      });
+      if (!resp.ok) {
+        res.status(502).json({ sent: false, error: 'Échec de l’envoi de l’e-mail.' });
+        return;
+      }
+      res.status(200).json({ sent: true });
+    } catch {
+      res.status(502).json({ sent: false, error: 'Service e-mail indisponible.' });
+    }
+  });
+
   app.get('/api/download/favicon', (_req: Request, res: Response) => {
     const candidates = [
       path.resolve(__dirname, 'public', 'favicon-astrani-compressed.png'),

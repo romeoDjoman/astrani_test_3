@@ -370,6 +370,16 @@ export function CartCheckoutDrawer({
         items: orderItems,
       };
 
+      const paymentInitItems = lines.map((l) => ({
+        productId: l.product.id,
+        sku: l.product.sku,
+        name: l.product.name[locale],
+        size: l.item.size,
+        colorway: l.colorway?.name[locale] || '',
+        quantity: l.item.quantity,
+        unitEur: l.unitEur,
+      }));
+
       // 1. Initialize secure server-side CinetPay session (Mobile Money)
       let nextSession: typeof paymentSession = null;
       const res = await fetch('/api/payments/cinetpay/init', {
@@ -385,7 +395,8 @@ export function CartCheckoutDrawer({
           countryCode,
           locale,
           channel: 'MOBILE_MONEY',
-          items: orderItems,
+          items: paymentInitItems,
+          promoCode: appliedPromo?.code || undefined,
           discountEur,
           shippingEur,
         }),
@@ -424,6 +435,19 @@ export function CartCheckoutDrawer({
           // Local storage unavailable; keep order in memory for this session
         }
       }
+      // Best-effort transactional confirmation email (runs only when RESEND_API_KEY is configured server-side)
+      void fetch('/api/notifications/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerEmail: persisted.customerEmail,
+          customerName: persisted.customerName,
+          reference: persisted.reference,
+          totalLabel: formatPrice(persisted.totalEur, currency, locale, settings.currencyRates),
+          locale,
+        }),
+      }).catch(() => {});
+
       setCreatedOrder(persisted);
       onOrderCreated(persisted);
       setPaymentSession(nextSession);
@@ -631,6 +655,14 @@ export function CartCheckoutDrawer({
                       </span>
                     </button>
                   </div>
+                </div>
+              )}
+
+              {createdOrder.userId === 'guest' && (
+                <div className="rounded-2xl bg-[#FAF6EE] border border-[#38251A]/10 p-3.5 text-left text-[12px] text-[#63554A] leading-relaxed">
+                  {locale === 'fr'
+                    ? 'Commande passée en invité : elle est enregistrée sur ce navigateur. Conservez votre facture ou connectez-vous depuis Mon compte pour la synchroniser sur tous vos appareils.'
+                    : 'Guest order: saved on this browser. Please keep your invoice or sign in from My Account to sync it across your devices.'}
                 </div>
               )}
 

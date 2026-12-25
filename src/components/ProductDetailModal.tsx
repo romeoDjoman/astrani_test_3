@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  Bell,
   Check,
   Heart,
   MessageCircle,
   Ruler,
+  ShieldCheck,
   ShoppingBag,
   Star,
   X,
@@ -24,6 +26,7 @@ import {
 } from '../utils/format';
 import {
   fetchApprovedReviewsForProduct,
+  submitContactMessageInDb,
   submitReviewInDb,
 } from '../lib/firestoreService';
 import { useAuth } from '../context/AuthContext';
@@ -31,22 +34,26 @@ import { AtelierPlate } from './AtelierPlate';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  allProducts?: Product[];
   locale: Locale;
   currency: Currency;
   warehouseMode: WarehouseMode;
   settings: SiteSettings;
   onClose: () => void;
   onAddToCart: (product: Product, colorwayId: string, size: string) => void;
+  onSelectProduct?: (product: Product) => void;
 }
 
 export function ProductDetailModal({
   product,
+  allProducts = [],
   locale,
   currency,
   warehouseMode,
   settings,
   onClose,
   onAddToCart,
+  onSelectProduct,
 }: ProductDetailModalProps) {
   const { user, favorites, toggleFavorite, signIn } = useAuth();
   const [colorwayId, setColorwayId] = useState('');
@@ -62,6 +69,8 @@ export function ProductDetailModal({
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [alertEmail, setAlertEmail] = useState('');
+  const [alertStatus, setAlertStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
   useEffect(() => {
     if (!product) return;
@@ -386,6 +395,88 @@ export function ProductDetailModal({
               </a>
             </div>
 
+            {/* Contextual trust & reassurance */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-[#63554A]">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#965A2B]" />
+                {locale === 'fr' ? 'Paiement sécurisé' : 'Secure payment'}
+              </span>
+              <span>·</span>
+              <span>{locale === 'fr' ? 'Échange & retours sous 14 jours' : '14-day exchange & returns'}</span>
+              <span>·</span>
+              <span>{locale === 'fr' ? 'Conseil pointure WhatsApp' : 'WhatsApp sizing advice'}</span>
+            </div>
+
+            {/* Back-in-stock alert form when sold out */}
+            {product.stock <= 0 && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const clean = alertEmail.trim().toLowerCase();
+                  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) {
+                    setAlertStatus('error');
+                    return;
+                  }
+                  setAlertStatus('sending');
+                  try {
+                    await submitContactMessageInDb({
+                      name: user?.displayName || 'Client alerte stock',
+                      email: clean,
+                      subject: `Alerte stock — ${product.sku}`,
+                      message: `Demande d'alerte retour en stock pour ${product.name.fr} (${product.sku}), taille ${size || 'non précisée'}.`,
+                    });
+                    setAlertStatus('sent');
+                    setAlertEmail('');
+                  } catch {
+                    setAlertStatus('error');
+                  }
+                }}
+                className="rounded-2xl bg-[#EFE8DC]/80 p-4 space-y-2.5"
+              >
+                <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#38251A]">
+                  <Bell className="w-3.5 h-3.5 text-[#965A2B]" />
+                  <span>
+                    {locale === 'fr'
+                      ? 'Prévenez-moi dès le retour en stock'
+                      : 'Notify me when back in stock'}
+                  </span>
+                </p>
+                {alertStatus === 'sent' ? (
+                  <p className="text-[12.5px] text-emerald-800">
+                    {locale === 'fr'
+                      ? 'Merci ! Nous vous écrirons dès la disponibilité de cette pièce.'
+                      : 'Thank you! We will email you as soon as this piece returns.'}
+                  </p>
+                ) : (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={alertEmail}
+                      onChange={(e) => {
+                        setAlertEmail(e.target.value);
+                        if (alertStatus !== 'idle') setAlertStatus('idle');
+                      }}
+                      placeholder={locale === 'fr' ? 'votre@email.fr' : 'your@email.com'}
+                      className="flex-1 rounded-full border border-[#38251A]/15 bg-white px-4 py-2 text-[12.5px] focus:outline-none focus:border-[#965A2B]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={alertStatus === 'sending'}
+                      className="px-4 py-2 rounded-full bg-[#38251A] text-[#FAF6EE] text-[12px] font-medium hover:bg-[#965A2B] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {locale === 'fr' ? 'M’alerter' : 'Notify me'}
+                    </button>
+                  </div>
+                )}
+                {alertStatus === 'error' && (
+                  <p className="text-[11.5px] text-red-700">
+                    {locale === 'fr' ? 'Veuillez saisir une adresse e-mail valide.' : 'Please enter a valid email address.'}
+                  </p>
+                )}
+              </form>
+            )}
+
             {/* Specs & Perks */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#38251A]/8 text-[12.5px]">
               <div className="p-3.5 rounded-2xl bg-cream-soft border border-transparent">
@@ -562,6 +653,61 @@ export function ProductDetailModal({
             </form>
           </div>
         </div>
+
+        {/* Cross-sell / Related creations */}
+        {onSelectProduct && (() => {
+          const related = allProducts
+            .filter(
+              (p) =>
+                p.id !== product.id &&
+                (p.gender === product.gender || p.category === product.category)
+            )
+            .sort((a, b) => {
+              const aScore = (a.category === product.category ? 2 : 0) + (a.gender === product.gender ? 1 : 0);
+              const bScore = (b.category === product.category ? 2 : 0) + (b.gender === product.gender ? 1 : 0);
+              return bScore - aScore;
+            })
+            .slice(0, 3);
+          if (related.length === 0) return null;
+          return (
+            <div className="border-t border-[#38251A]/10 bg-[#FAF6EE] p-6 sm:p-9 space-y-4 rounded-b-3xl">
+              <h3 className="font-display text-[22px] text-[#38251A]">
+                {locale === 'fr' ? 'Vous aimerez aussi' : 'You may also like'}
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {related.map((rel) => (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => onSelectProduct(rel)}
+                    className="group text-left rounded-2xl bg-white p-3 hover:bg-cream-soft transition-colors cursor-pointer space-y-2"
+                  >
+                    <div className="aspect-[4/3] rounded-xl overflow-hidden bg-bone">
+                      {rel.image && (
+                        <img
+                          src={rel.image}
+                          alt={rel.name[locale]}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-[13.5px] font-semibold text-[#38251A] truncate">
+                        {rel.name[locale]}
+                      </p>
+                      <p className="text-[12.5px] text-[#965A2B] tabular-nums">
+                        {formatPrice(getEffectivePriceEur(rel), currency, locale, settings.currencyRates)}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
