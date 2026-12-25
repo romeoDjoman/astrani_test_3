@@ -9,7 +9,6 @@ import {
   Locale,
   OrderRecord,
   Product,
-  ProductCategory,
   PromotionCampaign,
   RouteView,
   SiteSettings,
@@ -31,18 +30,20 @@ import {
   fetchPromotionsFromDb,
   fetchPublishedPagesFromDb,
   fetchSiteSettingsFromDb,
+  trackAnalyticsEvent,
 } from './lib/firestoreService';
 import { useAuth } from './context/AuthContext';
-import { CATEGORY_LABELS, DEFAULT_WHATSAPP_NUMBER, buildWhatsAppUrl } from './utils/format';
+import { DEFAULT_WHATSAPP_NUMBER, buildWhatsAppUrl } from './utils/format';
 import { currencyForCountry, inferClientCountry, localeForCountry } from './utils/geo';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
-import { ProductCard } from './components/ProductCard';
+import { HomeShowcase } from './components/HomeShowcase';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
 import { SearchModal } from './components/SearchModal';
 import { InvoiceModal } from './components/InvoiceModal';
 import { GDPRModal } from './components/GDPRModal';
+import { CookieBanner } from './components/CookieBanner';
 import { BrandView } from './components/BrandView';
 import { ShippingView } from './components/ShippingView';
 import { ConciergeView } from './components/ConciergeView';
@@ -54,6 +55,29 @@ import { CollectionView } from './components/CollectionView';
 const STORAGE_CART = 'astrani_cart_v2';
 const STORAGE_PREFS = 'astrani_prefs_v2';
 const STORAGE_GDPR = 'astrani_gdpr_v2';
+function readValidGdprConsent(retentionDays = 30): GDPRPreferences | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_GDPR);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<GDPRPreferences>;
+    if (!parsed || parsed.essential !== true || typeof parsed.updatedAt !== 'string') {
+      return null;
+    }
+    const ts = Date.parse(parsed.updatedAt);
+    const ttlMs = Math.max(1, Number(retentionDays) || 30) * 24 * 60 * 60 * 1000;
+    if (Number.isNaN(ts) || Date.now() - ts > ttlMs) {
+      return null;
+    }
+    return {
+      essential: true,
+      analytics: Boolean(parsed.analytics),
+      marketing: Boolean(parsed.marketing),
+      updatedAt: parsed.updatedAt,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function App() {
   const { user, isAdmin, favorites, toggleFavorite, authError, clearAuthError } = useAuth();
@@ -120,7 +144,6 @@ export function App() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
 
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | ProductCategory>('all');
   const [slideIdx, setSlideIdx] = useState(0);
   const [heroSwitched, setHeroSwitched] = useState(false);
 
@@ -139,13 +162,24 @@ export function App() {
   const [invoiceOrder, setInvoiceOrder] = useState<OrderRecord | null>(null);
 
   const [gdprPrefs, setGdprPrefs] = useState<GDPRPreferences>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_GDPR) || 'null');
-      if (saved && saved.essential) return saved;
-    } catch {}
-    return { essential: true, analytics: false, marketing: false };
+    return readValidGdprConsent() ?? { essential: true, analytics: false, marketing: false };
   });
+  const [gdprConsented, setGdprConsented] = useState<boolean>(() => readValidGdprConsent() !== null);
   const [gdprOpen, setGdprOpen] = useState(false);
+
+  const handleSaveGdpr = (next: GDPRPreferences) => {
+    const saved: GDPRPreferences = {
+      essential: true,
+      analytics: Boolean(next.analytics),
+      marketing: Boolean(next.marketing),
+      updatedAt: next.updatedAt || new Date().toISOString(),
+    };
+    setGdprPrefs(saved);
+    setGdprConsented(true);
+    try {
+      localStorage.setItem(STORAGE_GDPR, JSON.stringify(saved));
+    } catch {}
+  };
   const [paymentBanner, setPaymentBanner] = useState<{
     kind: 'success' | 'pending' | 'cancelled' | 'error';
     message: string;
@@ -235,8 +269,7 @@ export function App() {
         whatsappNumber: effectiveWhatsappNumber,
         partners: sanitizedPartners.length > 0 ? sanitizedPartners : prev.partners,
         heroSlides:
-          remoteSettings.heroSlides &&
-          remoteSettings.heroSlides.some((s) => s.image.includes('hero-134A'))
+          remoteSettings.heroSlides && remoteSettings.heroSlides.length > 0
             ? remoteSettings.heroSlides
             : prev.heroSlides,
         flashPromo: remoteSettings.flashPromo
@@ -403,9 +436,7 @@ export function App() {
     };
   }, [hasManualCurrency, hasManualLocale]);
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_GDPR, JSON.stringify(gdprPrefs));
-  }, [gdprPrefs]);
+
 
   useEffect(() => {
     if (settings.heroSlides.length <= 1) return;
@@ -416,17 +447,43 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [settings.heroSlides.length]);
 
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (genderFilter !== 'all' && p.gender !== genderFilter && p.gender !== 'unisex') {
-        return false;
-      }
-      if (categoryFilter !== 'all' && p.category !== categoryFilter) {
-        return false;
-      }
-      return true;
+  // Re-evaluate cookie consent expiration whenever retentionDays is updated from Back-Office
+  useEffect(() => {
+    const days = settings.cookieConfig?.retentionDays ?? 30;
+    const valid = readValidGdprConsent(days);
+    if (!valid && gdprConsented) {
+      setGdprConsented(false);
+    }
+  }, [settings.cookieConfig?.retentionDays, gdprConsented]);
+
+  // GDPR-gated analytics: page views (skip Back-Office route)
+  useEffect(() => {
+    if (!gdprPrefs.analytics || route === 'gestion') return;
+    const path = route === 'page' ? `/page/${activePageSlug}` : `/${route}`;
+    void trackAnalyticsEvent({ type: 'page_view', path, locale });
+  }, [route, activePageSlug, gdprPrefs.analytics, locale]);
+
+  // GDPR-gated analytics: product detail views
+  useEffect(() => {
+    if (!gdprPrefs.analytics || !selectedProduct) return;
+    void trackAnalyticsEvent({
+      type: 'product_view',
+      path: `/produit/${selectedProduct.sku || selectedProduct.id}`,
+      productId: selectedProduct.id,
+      productName: selectedProduct.name.fr,
+      locale,
     });
-  }, [products, genderFilter, categoryFilter]);
+  }, [selectedProduct, gdprPrefs.analytics, locale]);
+
+  // GDPR-gated analytics: checkout drawer open with items
+  useEffect(() => {
+    if (!gdprPrefs.analytics || !cartOpen || cart.length === 0) return;
+    void trackAnalyticsEvent({
+      type: 'checkout_start',
+      path: '/panier',
+      locale,
+    });
+  }, [cartOpen, cart.length, gdprPrefs.analytics, locale]);
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -441,6 +498,15 @@ export function App() {
       }
       return [...prev, { key, productId: product.id, colorwayId: cw, size: sz, quantity: 1 }];
     });
+    if (gdprPrefs.analytics) {
+      void trackAnalyticsEvent({
+        type: 'add_to_cart',
+        path: `/produit/${product.sku || product.id}`,
+        productId: product.id,
+        productName: product.name.fr,
+        locale,
+      });
+    }
     setCartOpen(true);
   };
 
@@ -469,7 +535,6 @@ export function App() {
 
   const handleSelectCollectionGender = (gender: GenderFilter) => {
     setGenderFilter(gender);
-    setCategoryFilter('all');
     setRoute('collection');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -838,117 +903,20 @@ export function App() {
 
             {/* Section Promotion temporairement désactivée */}
 
-            {/* Catalog Section */}
-            <section
-              id="catalogue"
-              className="max-w-[1440px] mx-auto px-5 sm:px-6 lg:px-10 py-16 space-y-8"
-            >
-              <Reveal variant="fade-up">
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-                  <div className="space-y-2">
-                    <p className="text-[11px] uppercase tracking-[0.2em] text-[#965A2B] font-semibold">
-                      {locale === 'fr' ? 'Collection Permanente' : 'Permanent Collection'}
-                    </p>
-                    <h2 className="font-display text-[36px] sm:text-[46px] leading-tight text-[#38251A]">
-                      {locale === 'fr' ? 'Souliers & Maroquinerie' : 'Footwear & Leather Goods'}
-                    </h2>
-                  </div>
-
-                  {/* Gender filter buttons + full collection link */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(
-                      [
-                        ['all', locale === 'fr' ? 'Tout' : 'All'],
-                        ['homme', locale === 'fr' ? 'Homme' : 'Men'],
-                        ['femme', locale === 'fr' ? 'Femme' : 'Women'],
-                        ['unisex', locale === 'fr' ? 'Mixte' : 'Unisex'],
-                      ] as [GenderFilter, string][]
-                    ).map(([val, label]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setGenderFilter(val)}
-                        className={`px-4 py-2 rounded-full text-[13px] font-medium transition-all duration-300 cursor-pointer ${
-                          genderFilter === val
-                            ? 'bg-[#38251A] text-[#FAF6EE] shadow-sm'
-                            : 'bg-white border border-[#38251A]/10 text-[#63554A] hover:text-[#38251A] hover:border-[#965A2B]/30'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => handleSelectCollectionGender('all')}
-                      className="editorial-link ml-2 text-[13px] font-medium text-[#965A2B] cursor-pointer"
-                    >
-                      {locale === 'fr' ? 'Voir toute la collection →' : 'View full collection →'}
-                    </button>
-                  </div>
-                </div>
-              </Reveal>
-
-              <Reveal variant="line" delay={1}>
-                <div className="h-px w-full bg-[#38251A]/12" />
-              </Reveal>
-
-              {/* Category filter strip */}
-              <Reveal variant="fade-up" delay={1}>
-                <div className="flex flex-wrap items-center gap-2 pb-1">
-                  <button
-                    type="button"
-                    onClick={() => setCategoryFilter('all')}
-                    className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-all duration-300 cursor-pointer ${
-                      categoryFilter === 'all'
-                        ? 'bg-[#965A2B] text-[#FAF6EE] shadow-sm'
-                        : 'bg-[#EFE8DC] text-[#38251A] hover:bg-[#E4D9C7]'
-                    }`}
-                  >
-                    {locale === 'fr' ? 'Toutes catégories' : 'All categories'}
-                  </button>
-                  {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategoryFilter(cat)}
-                      className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-all duration-300 cursor-pointer ${
-                        categoryFilter === cat
-                          ? 'bg-[#965A2B] text-[#FAF6EE] shadow-sm'
-                          : 'bg-[#EFE8DC] text-[#38251A] hover:bg-[#E4D9C7]'
-                      }`}
-                    >
-                      {CATEGORY_LABELS[cat][locale]}
-                    </button>
-                  ))}
-                </div>
-              </Reveal>
-
-              {/* Product Grid with Staggered Reveals & Filter Transition */}
-              <div
-                key={`${genderFilter}-${categoryFilter}`}
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8"
-              >
-                {filteredProducts.map((product, index) => (
-                  <Reveal
-                    key={product.id}
-                    variant="fade-up"
-                    delay={index % 3}
-                    className="animate-filter-card"
-                  >
-                    <ProductCard
-                      product={product}
-                      locale={locale}
-                      currency={currency}
-                      fxRates={settings.currencyRates}
-                      isFavorite={favorites.includes(product.id)}
-                      onToggleFavorite={(id) => toggleFavorite(id)}
-                      onSelect={setSelectedProduct}
-                      onQuickAdd={handleQuickAdd}
-                    />
-                  </Reveal>
-                ))}
-              </div>
-            </section>
+            {/* Curated Luxury Showcase (Icons · Universes · Formal Spotlight · Seasonal Trio) */}
+            <HomeShowcase
+              products={products}
+              locale={locale}
+              currency={currency}
+              fxRates={settings.currencyRates}
+              config={settings.homeShowcase}
+              categories={settings.categories}
+              favorites={favorites}
+              onToggleFavorite={(id) => toggleFavorite(id)}
+              onSelectProduct={setSelectedProduct}
+              onQuickAdd={handleQuickAdd}
+              onExploreCollection={handleSelectCollectionGender}
+            />
 
             {/* Editorial Tradition & Savoir-Faire Section (Scroll Parallax + Curtain Reveals) */}
             <section className="max-w-[1440px] mx-auto px-5 sm:px-6 lg:px-10 py-14">
@@ -1117,6 +1085,8 @@ export function App() {
             locale={locale}
             currency={currency}
             fxRates={settings.currencyRates}
+            config={settings.collectionPage}
+            categories={settings.categories}
             genderFilter={genderFilter}
             onGenderFilterChange={setGenderFilter}
             favorites={favorites}
@@ -1132,6 +1102,8 @@ export function App() {
             locale={locale}
             currency={currency}
             fxRates={settings.currencyRates}
+            config={settings.collectionPage}
+            categories={settings.categories}
             genderFilter={genderFilter}
             onGenderFilterChange={setGenderFilter}
             favorites={favorites}
@@ -1144,6 +1116,7 @@ export function App() {
         {route === 'maison' && (
           <BrandView
             locale={locale}
+            config={settings.brandPage}
             whatsappNumber={settings.whatsappNumber}
             onExploreShop={() => handleSelectCollectionGender('all')}
           />
@@ -1206,6 +1179,7 @@ export function App() {
 
       <Footer
         locale={locale}
+        config={settings.footerConfig}
         onLocaleChange={handleManualLocaleChange}
         currency={currency}
         onCurrencyChange={handleManualCurrencyChange}
@@ -1224,6 +1198,7 @@ export function App() {
         locale={locale}
         currency={currency}
         fxRates={settings.currencyRates}
+        categories={settings.categories}
         onSelectProduct={setSelectedProduct}
       />
 
@@ -1251,7 +1226,16 @@ export function App() {
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onClearCart={() => setCart([])}
-        onOrderCreated={(ord) => setOrders((prev) => [ord, ...prev])}
+        onOrderCreated={(ord) => {
+          setOrders((prev) => [ord, ...prev]);
+          if (gdprPrefs.analytics) {
+            void trackAnalyticsEvent({
+              type: 'purchase',
+              path: `/commande/${ord.reference}`,
+              locale,
+            });
+          }
+        }}
         onOpenInvoice={setInvoiceOrder}
         onOpenGDPR={() => setGdprOpen(true)}
       />
@@ -1265,9 +1249,35 @@ export function App() {
       <GDPRModal
         open={gdprOpen}
         locale={locale}
+        config={settings.cookieConfig}
         preferences={gdprPrefs}
-        onSave={setGdprPrefs}
+        onSave={handleSaveGdpr}
         onClose={() => setGdprOpen(false)}
+        onOpenPage={handleOpenPage}
+      />
+
+      <CookieBanner
+        open={!gdprConsented && !gdprOpen && route !== 'gestion'}
+        locale={locale}
+        config={settings.cookieConfig}
+        onAcceptAll={() =>
+          handleSaveGdpr({
+            essential: true,
+            analytics: true,
+            marketing: true,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        onRejectAll={() =>
+          handleSaveGdpr({
+            essential: true,
+            analytics: false,
+            marketing: false,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        onCustomize={() => setGdprOpen(true)}
+        onOpenPage={handleOpenPage}
       />
 
       {authError && route !== 'compte' && route !== 'gestion' && (

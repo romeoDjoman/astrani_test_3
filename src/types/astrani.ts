@@ -9,7 +9,8 @@ export type ProductCategory =
   | 'bottes'
   | 'escarpins'
   | 'sandales'
-  | 'sacs_accessoires';
+  | 'sacs_accessoires'
+  | (string & {});
 
 export type RouteView =
   | 'boutique'
@@ -287,6 +288,140 @@ export interface SizeGuideConfig {
   rows: SizeGuideRow[];
 }
 
+export interface CategoryConfig {
+  id: string;
+  label: LocalizedText;
+  description?: LocalizedText;
+}
+
+export interface CustomMediaItem {
+  id: string;
+  label: string;
+  group: 'hero' | 'collection' | 'maison' | 'marque' | 'studio';
+  src: string;
+}
+
+export interface HomeShowcaseConfig {
+  iconicKicker: LocalizedText;
+  iconicTitle: LocalizedText;
+  iconicLinkLabel: LocalizedText;
+  iconicSkusAll: string[];
+  iconicSkusMen: string[];
+  iconicSkusWomen: string[];
+  wardrobesKicker: LocalizedText;
+  wardrobesTitle: LocalizedText;
+  wardrobesSubtitle: LocalizedText;
+  menTitle: LocalizedText;
+  menSubtitle: LocalizedText;
+  menCta: LocalizedText;
+  menImage: string;
+  womenTitle: LocalizedText;
+  womenSubtitle: LocalizedText;
+  womenCta: LocalizedText;
+  womenImage: string;
+  directoryLinks: {
+    id: string;
+    label: LocalizedText;
+    meta: LocalizedText;
+    target: GenderFilter;
+  }[];
+  spotlightKicker: LocalizedText;
+  spotlightSku: string;
+  spotlightCta: LocalizedText;
+  seasonalKicker: LocalizedText;
+  seasonalTitle: LocalizedText;
+  seasonalLinkLabel: LocalizedText;
+  seasonalSkus: string[];
+}
+
+export interface CollectionGenderCopy {
+  kicker: LocalizedText;
+  title: LocalizedText;
+  description: LocalizedText;
+  heroSku?: string;
+  heroImage?: string;
+}
+
+export interface CollectionPageConfig {
+  byGender: Record<GenderFilter, CollectionGenderCopy>;
+  interludeKicker: LocalizedText;
+  interludeTitle: LocalizedText;
+  interludeBody: LocalizedText;
+  interludeSku: string;
+  interludeImage?: string;
+}
+
+export interface BrandPageConfig {
+  heroKicker: LocalizedText;
+  heroBadge: LocalizedText;
+  heroTitle: LocalizedText;
+  heroSubtitle: LocalizedText;
+  heroPrimaryCta: LocalizedText;
+  heroSecondaryCta: LocalizedText;
+  heroOriginNote: LocalizedText;
+  heroImage: string;
+  pillars: { value: string; label: LocalizedText }[];
+  philosophyKicker: LocalizedText;
+  philosophyTitle: LocalizedText;
+  philosophyBody: LocalizedText;
+  philosophyImage: string;
+  valuesKicker: LocalizedText;
+  valuesTitle: LocalizedText;
+  valuesSubtitle: LocalizedText;
+  values: { title: LocalizedText; text: LocalizedText }[];
+  visionKicker: LocalizedText;
+  visionTitle: LocalizedText;
+  visionBody: LocalizedText;
+  visionImage: string;
+  storyKicker: LocalizedText;
+  storyTitle: LocalizedText;
+  storyBody: LocalizedText;
+  storySignature: LocalizedText;
+  storyImage: string;
+  ctaKicker: LocalizedText;
+  ctaTitle: LocalizedText;
+  ctaBody: LocalizedText;
+  ctaButton: LocalizedText;
+  ctaWhatsappMessage: LocalizedText;
+}
+
+export interface FooterSocialLink {
+  id: string;
+  platform: string;
+  url: string;
+}
+
+export interface FooterConfig {
+  tagline: LocalizedText;
+  description: LocalizedText;
+  newsletterHeading: LocalizedText;
+  newsletterDescription: LocalizedText;
+  socialLinks: FooterSocialLink[];
+  copyright: LocalizedText;
+  colBoutiqueTitle: LocalizedText;
+  colMaisonTitle: LocalizedText;
+  colHelpTitle: LocalizedText;
+  colPreferencesTitle: LocalizedText;
+}
+
+export interface CookieBannerConfig {
+  badge: LocalizedText;
+  bannerText: LocalizedText;
+  retentionDays: number;
+  acceptAllLabel: LocalizedText;
+  rejectAllLabel: LocalizedText;
+  customizeLabel: LocalizedText;
+  saveLabel: LocalizedText;
+  modalTitle: LocalizedText;
+  modalDescription: LocalizedText;
+  essentialTitle: LocalizedText;
+  essentialDescription: LocalizedText;
+  analyticsTitle: LocalizedText;
+  analyticsDescription: LocalizedText;
+  marketingTitle: LocalizedText;
+  marketingDescription: LocalizedText;
+}
+
 export interface SiteSettings {
   heroSlides: HeroSlide[];
   marqueeItems: LocalizedText[];
@@ -309,6 +444,13 @@ export interface SiteSettings {
   complianceItems: ComplianceItem[];
   currencyRates: Record<Currency, number>;
   sizeGuides: SizeGuideConfig[];
+  categories?: CategoryConfig[];
+  customMedia?: CustomMediaItem[];
+  homeShowcase?: HomeShowcaseConfig;
+  collectionPage?: CollectionPageConfig;
+  brandPage?: BrandPageConfig;
+  footerConfig?: FooterConfig;
+  cookieConfig?: CookieBannerConfig;
 }
 
 export interface ShippingZoneConfig {
@@ -371,4 +513,28 @@ export interface GDPRPreferences {
   analytics: boolean;
   marketing: boolean;
   updatedAt?: string;
+}
+
+export interface AdminRecord {
+  uid: string;
+  email: string;
+  createdAt?: string;
+}
+
+export type AnalyticsEventType =
+  | 'page_view'
+  | 'product_view'
+  | 'add_to_cart'
+  | 'checkout_start'
+  | 'purchase';
+
+export interface AnalyticsEvent {
+  id: string;
+  type: AnalyticsEventType;
+  path: string;
+  productId?: string | null;
+  productName?: string | null;
+  locale: Locale;
+  sessionId: string;
+  createdAt: string;
 }

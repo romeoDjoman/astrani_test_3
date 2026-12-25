@@ -53,7 +53,7 @@ service cloud.firestore {
         && d.sku is string && d.sku.size() >= 2 && d.sku.size() <= 64
         && d.slug is string && d.slug.size() >= 2 && d.slug.size() <= 128
         && d.gender in ['homme', 'femme', 'unisex']
-        && d.category in ['mocassins', 'richelieus', 'bottes', 'sandales', 'escarpins', 'sacs_accessoires']
+        && d.category is string && d.category.size() >= 2 && d.category.size() <= 64 && d.category.matches('^[a-z0-9_\\-]+$')
         && isValidBilingualMap(d.name, 140)
         && d.priceEur is number && d.priceEur >= 1 && d.priceEur <= 50000
         && (!('salePriceEur' in d) || d.salePriceEur == null || (d.salePriceEur is number && d.salePriceEur >= 0 && d.salePriceEur <= 50000))
@@ -227,7 +227,8 @@ service cloud.firestore {
           'heroSlides', 'marqueeItems', 'flashPromo', 'reassuranceItems', 'partners',
           'whatsappNumber', 'whatsappTemplate', 'contactSubjects', 'maintenanceMode',
           'maintenanceMessage', 'warehouseMode', 'shippingZones', 'complianceItems',
-          'currencyRates', 'sizeGuides', 'updatedAt'
+          'currencyRates', 'sizeGuides', 'categories', 'customMedia', 'homeShowcase',
+          'collectionPage', 'brandPage', 'footerConfig', 'cookieConfig', 'updatedAt'
         ])
         && d.whatsappNumber is string && d.whatsappNumber.size() <= 40
         && (!('whatsappTemplate' in d) || (d.whatsappTemplate is string && d.whatsappTemplate.size() <= 800))
@@ -241,6 +242,13 @@ service cloud.firestore {
         && (!('shippingZones' in d) || (d.shippingZones is list && d.shippingZones.size() <= 20))
         && (!('complianceItems' in d) || (d.complianceItems is list && d.complianceItems.size() <= 40))
         && (!('sizeGuides' in d) || (d.sizeGuides is list && d.sizeGuides.size() <= 10))
+        && (!('categories' in d) || (d.categories is list && d.categories.size() <= 25))
+        && (!('customMedia' in d) || (d.customMedia is list && d.customMedia.size() <= 60))
+        && (!('homeShowcase' in d) || d.homeShowcase is map)
+        && (!('collectionPage' in d) || d.collectionPage is map)
+        && (!('brandPage' in d) || d.brandPage is map)
+        && (!('footerConfig' in d) || d.footerConfig is map)
+        && (!('cookieConfig' in d) || d.cookieConfig is map)
         && d.updatedAt is timestamp;
     }
 
@@ -248,6 +256,18 @@ service cloud.firestore {
       return d.keys().hasAll(['email', 'createdAt'])
         && d.keys().hasOnly(['email', 'createdAt'])
         && isValidEmail(d.email)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidAnalyticsEvent(d) {
+      return d.keys().hasAll(['type', 'path', 'locale', 'sessionId', 'createdAt'])
+        && d.keys().hasOnly(['type', 'path', 'productId', 'productName', 'locale', 'sessionId', 'createdAt'])
+        && d.type in ['page_view', 'product_view', 'add_to_cart', 'checkout_start', 'purchase']
+        && d.path is string && d.path.size() >= 1 && d.path.size() <= 120
+        && (!('productId' in d) || d.productId == null || (d.productId is string && d.productId.size() <= 128))
+        && (!('productName' in d) || d.productName == null || (d.productName is string && d.productName.size() <= 140))
+        && d.locale in ['fr', 'en']
+        && d.sessionId is string && d.sessionId.size() >= 4 && d.sessionId.size() <= 80
         && d.createdAt is timestamp;
     }
 
@@ -410,6 +430,13 @@ service cloud.firestore {
       allow create: if isValidId(docId) && isAdmin() && isValidSiteSettings(incoming()) && incoming().updatedAt == request.time;
       allow update: if isValidId(docId) && isAdmin() && isValidSiteSettings(incoming()) && incoming().updatedAt == request.time;
       allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /analyticsEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId) && isValidAnalyticsEvent(incoming()) && incoming().createdAt == request.time;
+      allow delete: if isValidId(eventId) && isAdmin();
     }
   }
 }

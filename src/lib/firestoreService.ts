@@ -15,8 +15,12 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  AdminRecord,
+  AnalyticsEvent,
+  AnalyticsEventType,
   CmsPage,
   ContactMessage,
+  Locale,
   NewsletterSubscriber,
   OrderRecord,
   OrderReturn,
@@ -131,6 +135,33 @@ export async function fetchSiteSettingsFromDb(): Promise<SiteSettings | null> {
       shippingZones: data.shippingZones || DEFAULT_SITE_SETTINGS.shippingZones,
       complianceItems: data.complianceItems || DEFAULT_SITE_SETTINGS.complianceItems,
       sizeGuides: data.sizeGuides || DEFAULT_SITE_SETTINGS.sizeGuides,
+      categories:
+        Array.isArray(data.categories) && data.categories.length > 0
+          ? data.categories
+          : DEFAULT_SITE_SETTINGS.categories,
+      customMedia: Array.isArray(data.customMedia) ? data.customMedia : [],
+      homeShowcase: data.homeShowcase
+        ? { ...DEFAULT_SITE_SETTINGS.homeShowcase!, ...data.homeShowcase }
+        : DEFAULT_SITE_SETTINGS.homeShowcase,
+      collectionPage: data.collectionPage
+        ? {
+            ...DEFAULT_SITE_SETTINGS.collectionPage!,
+            ...data.collectionPage,
+            byGender: {
+              ...DEFAULT_SITE_SETTINGS.collectionPage!.byGender,
+              ...(data.collectionPage.byGender || {}),
+            },
+          }
+        : DEFAULT_SITE_SETTINGS.collectionPage,
+      brandPage: data.brandPage
+        ? { ...DEFAULT_SITE_SETTINGS.brandPage!, ...data.brandPage }
+        : DEFAULT_SITE_SETTINGS.brandPage,
+      footerConfig: data.footerConfig
+        ? { ...DEFAULT_SITE_SETTINGS.footerConfig!, ...data.footerConfig }
+        : DEFAULT_SITE_SETTINGS.footerConfig,
+      cookieConfig: data.cookieConfig
+        ? { ...DEFAULT_SITE_SETTINGS.cookieConfig!, ...data.cookieConfig }
+        : DEFAULT_SITE_SETTINGS.cookieConfig,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, 'siteSettings/global');
@@ -139,24 +170,34 @@ export async function fetchSiteSettingsFromDb(): Promise<SiteSettings | null> {
 
 export async function saveSiteSettingsToDb(settings: SiteSettings): Promise<void> {
   try {
-    await setDoc(doc(db, 'siteSettings', 'global'), {
-      heroSlides: settings.heroSlides.slice(0, 8),
-      marqueeItems: settings.marqueeItems.slice(0, 15),
-      flashPromo: settings.flashPromo,
-      reassuranceItems: settings.reassuranceItems.slice(0, 8),
-      partners: settings.partners.slice(0, 20),
-      whatsappNumber: settings.whatsappNumber.slice(0, 40),
-      whatsappTemplate: settings.whatsappTemplate.slice(0, 800),
-      contactSubjects: settings.contactSubjects.slice(0, 20),
-      maintenanceMode: Boolean(settings.maintenanceMode),
-      maintenanceMessage: settings.maintenanceMessage,
-      warehouseMode: settings.warehouseMode,
-      shippingZones: settings.shippingZones.slice(0, 20),
-      complianceItems: settings.complianceItems.slice(0, 40),
-      currencyRates: settings.currencyRates,
-      sizeGuides: settings.sizeGuides.slice(0, 10),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(
+      doc(db, 'siteSettings', 'global'),
+      stripUndefined({
+        heroSlides: settings.heroSlides.slice(0, 8),
+        marqueeItems: settings.marqueeItems.slice(0, 15),
+        flashPromo: settings.flashPromo,
+        reassuranceItems: settings.reassuranceItems.slice(0, 8),
+        partners: settings.partners.slice(0, 20),
+        whatsappNumber: settings.whatsappNumber.slice(0, 40),
+        whatsappTemplate: settings.whatsappTemplate.slice(0, 800),
+        contactSubjects: settings.contactSubjects.slice(0, 20),
+        maintenanceMode: Boolean(settings.maintenanceMode),
+        maintenanceMessage: settings.maintenanceMessage,
+        warehouseMode: settings.warehouseMode,
+        shippingZones: settings.shippingZones.slice(0, 20),
+        complianceItems: settings.complianceItems.slice(0, 40),
+        currencyRates: settings.currencyRates,
+        sizeGuides: settings.sizeGuides.slice(0, 10),
+        categories: (settings.categories || DEFAULT_SITE_SETTINGS.categories || []).slice(0, 25),
+        customMedia: (settings.customMedia || []).slice(0, 60),
+        homeShowcase: settings.homeShowcase || DEFAULT_SITE_SETTINGS.homeShowcase,
+        collectionPage: settings.collectionPage || DEFAULT_SITE_SETTINGS.collectionPage,
+        brandPage: settings.brandPage || DEFAULT_SITE_SETTINGS.brandPage,
+        footerConfig: settings.footerConfig || DEFAULT_SITE_SETTINGS.footerConfig,
+        cookieConfig: settings.cookieConfig || DEFAULT_SITE_SETTINGS.cookieConfig,
+        updatedAt: serverTimestamp(),
+      })
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'siteSettings/global');
   }
@@ -757,3 +798,138 @@ export async function seedDefaultsToFirestore(): Promise<void> {
   }
   await saveSiteSettingsToDb(DEFAULT_SITE_SETTINGS);
 }
+
+/* ---------- ADMIN: USERS & ADMINS ---------- */
+export async function fetchAllUsersForAdmin(): Promise<UserProfile[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'users'), limit(100)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        uid: data.uid || d.id,
+        email: data.email || '',
+        firstname: data.firstname || '',
+        lastname: data.lastname || '',
+        phone: data.phone || '',
+        addresses: Array.isArray(data.addresses) ? data.addresses : [],
+        createdAt: toIso(data.createdAt),
+        updatedAt: toIso(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'users');
+  }
+}
+
+export async function deleteUserProfileForAdmin(uid: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', safeId(uid)));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${uid}`);
+  }
+}
+
+export async function fetchAllAdminsForAdmin(): Promise<AdminRecord[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'admins'), limit(50)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        uid: d.id,
+        email: data.email || '',
+        createdAt: toIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admins');
+  }
+}
+
+export async function addAdminInDb(uid: string, email: string): Promise<void> {
+  const cleanUid = safeId(uid.trim());
+  const cleanEmail = email.trim().toLowerCase().slice(0, 160);
+  try {
+    await setDoc(doc(db, 'admins', cleanUid), {
+      email: cleanEmail,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `admins/${cleanUid}`);
+  }
+}
+
+export async function removeAdminInDb(uid: string): Promise<void> {
+  const cleanUid = safeId(uid);
+  try {
+    await deleteDoc(doc(db, 'admins', cleanUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `admins/${cleanUid}`);
+  }
+}
+
+/* ---------- ANALYTICS (GDPR-GATED) ---------- */
+function getOrCreateSessionId(): string {
+  try {
+    const key = 'astrani_sid_v1';
+    const existing = sessionStorage.getItem(key);
+    if (existing && existing.length >= 6) return existing;
+    const next = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    sessionStorage.setItem(key, next);
+    return next;
+  } catch {
+    return `s_${Date.now().toString(36)}_anon`;
+  }
+}
+
+export async function trackAnalyticsEvent(params: {
+  type: AnalyticsEventType;
+  path: string;
+  locale: Locale;
+  productId?: string | null;
+  productName?: string | null;
+}): Promise<void> {
+  const id = `evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    await setDoc(
+      doc(db, 'analyticsEvents', id),
+      stripUndefined({
+        type: params.type,
+        path: (params.path || '/').slice(0, 120),
+        productId: params.productId ? params.productId.slice(0, 128) : null,
+        productName: params.productName ? params.productName.slice(0, 140) : null,
+        locale: params.locale,
+        sessionId: getOrCreateSessionId().slice(0, 80),
+        createdAt: serverTimestamp(),
+      })
+    );
+  } catch {
+    // Analytics must never interrupt shopping flow
+  }
+}
+
+export async function fetchAnalyticsEventsForAdmin(maxCount = 500): Promise<AnalyticsEvent[]> {
+  try {
+    const q = query(
+      collection(db, 'analyticsEvents'),
+      orderBy('createdAt', 'desc'),
+      limit(Math.min(maxCount, 1000))
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        type: data.type as AnalyticsEventType,
+        path: data.path || '/',
+        productId: data.productId || null,
+        productName: data.productName || null,
+        locale: data.locale === 'en' ? 'en' : 'fr',
+        sessionId: data.sessionId || '',
+        createdAt: toIso(data.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'analyticsEvents');
+  }
+}
+

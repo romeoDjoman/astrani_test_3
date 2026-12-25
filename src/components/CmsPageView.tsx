@@ -13,7 +13,7 @@ const LEGAL_NAV_ITEMS: { slug: string; label: { fr: string; en: string } }[] = [
     slug: 'politique-confidentialite',
     label: { fr: 'Confidentialité', en: 'Privacy Policy' },
   },
-  { slug: 'cookies', label: { fr: 'Gestion des cookies', en: 'Cookie Management' } },
+  { slug: 'cookies', label: { fr: 'Politique de cookies', en: 'Cookie Policy' } },
   { slug: 'cgv', label: { fr: 'Conditions de vente (CGV)', en: 'Terms of Sale' } },
 ];
 

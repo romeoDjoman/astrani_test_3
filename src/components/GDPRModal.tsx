@@ -1,24 +1,37 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
-import { GDPRPreferences, Locale } from '../types/astrani';
+import { CookieBannerConfig, GDPRPreferences, Locale } from '../types/astrani';
+import { DEFAULT_SITE_SETTINGS } from '../data/defaults';
 
 interface GDPRModalProps {
   open: boolean;
   locale: Locale;
+  config?: CookieBannerConfig;
   preferences: GDPRPreferences;
   onSave: (prefs: GDPRPreferences) => void;
   onClose: () => void;
+  onOpenPage?: (slug: string) => void;
 }
 
 export function GDPRModal({
   open,
   locale,
+  config,
   preferences,
   onSave,
   onClose,
+  onOpenPage,
 }: GDPRModalProps) {
+  const cfg = config || DEFAULT_SITE_SETTINGS.cookieConfig!;
   const [analytics, setAnalytics] = useState(preferences.analytics);
   const [marketing, setMarketing] = useState(preferences.marketing);
+
+  useEffect(() => {
+    if (open) {
+      setAnalytics(preferences.analytics);
+      setMarketing(preferences.marketing);
+    }
+  }, [open, preferences.analytics, preferences.marketing]);
 
   if (!open) return null;
 
@@ -38,7 +51,7 @@ export function GDPRModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={locale === 'fr' ? 'Préférences de confidentialité' : 'Privacy preferences'}
+      aria-label={cfg.modalTitle[locale]}
     >
       <div
         className="animate-modal-in w-full max-w-[540px] bg-[#FCF9F4] rounded-3xl border border-[#38251A]/10 p-6 sm:p-8 space-y-6 shadow-2xl"
@@ -48,10 +61,10 @@ export function GDPRModal({
           <div className="space-y-1">
             <p className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.16em] text-[#965A2B] font-semibold">
               <ShieldCheck className="w-3.5 h-3.5" />
-              RGPD / GDPR
+              {cfg.badge[locale]}
             </p>
             <h2 className="font-display text-[26px] text-[#38251A]">
-              {locale === 'fr' ? 'Gestion des cookies' : 'Cookie preferences'}
+              {cfg.modalTitle[locale]}
             </h2>
           </div>
           <button
@@ -64,21 +77,43 @@ export function GDPRModal({
         </div>
 
         <p className="text-[13.5px] text-[#63554A] leading-relaxed">
-          {locale === 'fr'
-            ? 'Nous utilisons des traceurs strictement nécessaires au fonctionnement du panier, de la devise et de votre session. Les mesures d’audience et marketing restent optionnelles.'
-            : 'We use essential cookies strictly required for your bag, currency, and session. Analytics and marketing cookies are completely optional.'}
+          {cfg.modalDescription[locale]}
+          {onOpenPage && (
+            <>
+              {' '}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPage('politique-confidentialite');
+                }}
+                className="underline underline-offset-2 text-[#965A2B] hover:text-[#38251A] cursor-pointer"
+              >
+                {locale === 'fr' ? 'Politique de confidentialité' : 'Privacy Policy'}
+              </button>
+              {' · '}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPage('cookies');
+                }}
+                className="underline underline-offset-2 text-[#965A2B] hover:text-[#38251A] cursor-pointer"
+              >
+                {locale === 'fr' ? 'Gestion des cookies' : 'Cookie Policy'}
+              </button>
+            </>
+          )}
         </p>
 
         <div className="space-y-3 text-[13.5px]">
           <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-white border border-[#38251A]/8">
             <div>
               <p className="font-semibold text-[#38251A]">
-                {locale === 'fr' ? 'Essentiels (toujours actifs)' : 'Essential (always active)'}
+                {cfg.essentialTitle[locale]}
               </p>
               <p className="text-[12px] text-[#63554A]">
-                {locale === 'fr'
-                  ? 'Panier, authentification sécurisée et préférence de langue.'
-                  : 'Shopping bag, secure authentication, and language preference.'}
+                {cfg.essentialDescription[locale]}
               </p>
             </div>
             <span className="text-[11.5px] font-medium px-2.5 py-1 rounded-full bg-[#EFE8DC] text-[#38251A]">
@@ -89,12 +124,10 @@ export function GDPRModal({
           <label className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-white border border-[#38251A]/8 cursor-pointer">
             <div>
               <p className="font-semibold text-[#38251A]">
-                {locale === 'fr' ? 'Mesure d’audience' : 'Analytics'}
+                {cfg.analyticsTitle[locale]}
               </p>
               <p className="text-[12px] text-[#63554A]">
-                {locale === 'fr'
-                  ? 'Amélioration de l’expérience et des performances de la boutique.'
-                  : 'Helps us improve storefront performance and usability.'}
+                {cfg.analyticsDescription[locale]}
               </p>
             </div>
             <input
@@ -108,12 +141,10 @@ export function GDPRModal({
           <label className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-white border border-[#38251A]/8 cursor-pointer">
             <div>
               <p className="font-semibold text-[#38251A]">
-                {locale === 'fr' ? 'Marketing & offres privées' : 'Marketing & private offers'}
+                {cfg.marketingTitle[locale]}
               </p>
               <p className="text-[12px] text-[#63554A]">
-                {locale === 'fr'
-                  ? 'Personnalisation de nos invitations et éditions limitées.'
-                  : 'Tailored invitations and limited-edition notifications.'}
+                {cfg.marketingDescription[locale]}
               </p>
             </div>
             <input
@@ -131,21 +162,21 @@ export function GDPRModal({
             onClick={() => commit(false, false)}
             className="px-4 py-2.5 rounded-full border border-[#38251A]/15 text-[13px] font-medium text-[#38251A] hover:bg-[#EFE8DC] cursor-pointer"
           >
-            {locale === 'fr' ? 'Tout refuser' : 'Reject all'}
+            {cfg.rejectAllLabel[locale]}
           </button>
           <button
             type="button"
             onClick={() => commit(analytics, marketing)}
             className="px-4 py-2.5 rounded-full border border-[#965A2B]/40 text-[13px] font-medium text-[#965A2B] hover:bg-[#965A2B]/10 cursor-pointer"
           >
-            {locale === 'fr' ? 'Enregistrer' : 'Save choices'}
+            {cfg.saveLabel[locale]}
           </button>
           <button
             type="button"
             onClick={() => commit(true, true)}
             className="px-5 py-2.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
           >
-            {locale === 'fr' ? 'Tout accepter' : 'Accept all'}
+            {cfg.acceptAllLabel[locale]}
           </button>
         </div>
       </div>

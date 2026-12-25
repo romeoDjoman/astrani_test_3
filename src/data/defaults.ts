@@ -256,6 +256,281 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
       ],
     },
   ],
+  categories: [
+    { id: 'mocassins', label: { fr: 'Mocassins', en: 'Loafers' } },
+    { id: 'richelieus', label: { fr: 'Richelieus', en: 'Oxfords' } },
+    { id: 'bottes', label: { fr: 'Bottes', en: 'Boots' } },
+    { id: 'escarpins', label: { fr: 'Escarpins', en: 'Pumps' } },
+    { id: 'sandales', label: { fr: 'Sandales', en: 'Sandals' } },
+    { id: 'sacs_accessoires', label: { fr: 'Sacs & accessoires', en: 'Bags & accessories' } },
+  ],
+  customMedia: [],
+  homeShowcase: {
+    iconicKicker: { fr: 'Sélection de la Maison', en: 'House Selection' },
+    iconicTitle: { fr: 'Les pièces iconiques', en: 'The iconic silhouettes' },
+    iconicLinkLabel: { fr: 'Toute la collection', en: 'Full collection' },
+    iconicSkusAll: ['AST-64', 'AST-66', 'AST-73', 'AST-67', 'AST-65'],
+    iconicSkusMen: ['AST-64', 'AST-73', 'AST-65', 'AST-88', 'AST-76'],
+    iconicSkusWomen: ['AST-67', 'AST-66', 'AST-68', 'AST-90', 'AST-69'],
+    wardrobesKicker: { fr: 'Vestiaires ASTRANI', en: 'ASTRANI Wardrobes' },
+    wardrobesTitle: { fr: 'Explorer par univers', en: 'Explore by wardrobe' },
+    wardrobesSubtitle: {
+      fr: 'Silhouettes façonnées à la main entre Abidjan et Paris, pour chaque allure du quotidien aux grandes occasions.',
+      en: 'Silhouettes handcrafted between Abidjan and Paris, from daily poise to formal evenings.',
+    },
+    menTitle: { fr: 'Vestiaire Homme', en: 'Men’s Wardrobe' },
+    menSubtitle: {
+      fr: 'Mocassins cousus main, cuirs lisses, grainés & richelieu formel',
+      en: 'Hand-stitched loafers, smooth & grained hides, formal oxford',
+    },
+    menCta: { fr: 'Explorer Homme', en: 'Shop Men' },
+    menImage: '',
+    womenTitle: { fr: 'Vestiaire Femme', en: 'Women’s Wardrobe' },
+    womenSubtitle: {
+      fr: 'Mocassins glacés, boucles joaillerie & ballerines souples',
+      en: 'Glazed loafers, jewelry buckles & supple ballet flats',
+    },
+    womenCta: { fr: 'Explorer Femme', en: 'Shop Women' },
+    womenImage: '',
+    directoryLinks: [
+      {
+        id: 'dir-mixte',
+        label: { fr: 'Ligne Mixte · Corporate', en: 'Unisex · Corporate Line' },
+        meta: { fr: 'Silhouettes partagées', en: 'Shared silhouettes' },
+        target: 'unisex',
+      },
+      {
+        id: 'dir-mocassins',
+        label: { fr: 'Mocassins cousus main', en: 'Hand-stitched Loafers' },
+        meta: { fr: 'Cœur de collection', en: 'Core collection' },
+        target: 'all',
+      },
+      {
+        id: 'dir-all',
+        label: { fr: 'Voir toute la collection', en: 'View full collection' },
+        meta: { fr: 'Catalogue complet', en: 'Full catalog' },
+        target: 'all',
+      },
+    ],
+    spotlightKicker: { fr: 'À l’affiche · Édition Formelle', en: 'In Focus · Formal Edition' },
+    spotlightSku: 'AST-93',
+    spotlightCta: { fr: 'Découvrir le modèle', en: 'Explore model' },
+    seasonalKicker: { fr: 'Nouvelles silhouettes', en: 'Latest silhouettes' },
+    seasonalTitle: { fr: 'Finitions & détails de saison', en: 'Seasonal finishes & details' },
+    seasonalLinkLabel: { fr: 'Voir toute la collection →', en: 'View full collection →' },
+    seasonalSkus: ['AST-92', 'AST-91', 'AST-88'],
+  },
+  collectionPage: {
+    byGender: {
+      all: {
+        kicker: { fr: 'Maison ASTRANI · Collection Permanente', en: 'Maison ASTRANI · Permanent Collection' },
+        title: { fr: 'Toute la Collection', en: 'The Full Collection' },
+        description: {
+          fr: 'Mocassins cousus main, richelieus formels et ballerines façonnées en cuir pleine fleur entre Abidjan et Paris.',
+          en: 'Hand-stitched loafers, formal Oxfords, and supple flats crafted in full-grain leather between Abidjan and Paris.',
+        },
+        heroSku: 'AST-64',
+        heroImage: '',
+      },
+      homme: {
+        kicker: { fr: 'Ligne Homme · Cuirs Lisses & Grainés', en: 'Men’s Line · Smooth & Grained Leathers' },
+        title: { fr: 'Vestiaire Homme', en: 'Men’s Wardrobe' },
+        description: {
+          fr: 'Silhouettes structurées au cousu main traditionnel, pensées pour l’allure professionnelle et les grandes occasions.',
+          en: 'Structured hand-stitched silhouettes crafted for everyday poise and formal occasions.',
+        },
+        heroSku: 'AST-93',
+        heroImage: '',
+      },
+      femme: {
+        kicker: { fr: 'Ligne Femme · Finitions Glacées & Boucles', en: 'Women’s Line · Glazed Finishes & Buckles' },
+        title: { fr: 'Vestiaire Femme', en: 'Women’s Wardrobe' },
+        description: {
+          fr: 'Des lignes épurées en cuir lumineux, rehaussées de boucles dorées brossées et de semelles souples.',
+          en: 'Clean lines in luminous leather, accented with brushed gold buckles and supple outsoles.',
+        },
+        heroSku: 'AST-67',
+        heroImage: '',
+      },
+      unisex: {
+        kicker: { fr: 'Silhouettes Partagées · Corporate', en: 'Shared Silhouettes · Corporate' },
+        title: { fr: 'Ligne Mixte', en: 'Unisex Line' },
+        description: {
+          fr: 'Des formes intemporelles et sobres, imaginées pour accompagner indifféremment le vestiaire féminin et masculin.',
+          en: 'Timeless, understated silhouettes designed to cross seamlessly between wardrobes.',
+        },
+        heroSku: 'AST-73',
+        heroImage: '',
+      },
+    },
+    interludeKicker: { fr: 'Savoir-faire · Cousu main', en: 'Craftsmanship · Hand-stitched' },
+    interludeTitle: {
+      fr: 'Du cuir pleine fleur façonné pour durer.',
+      en: 'Full-grain leather shaped to endure.',
+    },
+    interludeBody: {
+      fr: 'Chaque paire est montée et patinée à la main en séries mesurées, puis expédiée dans son pochon coton depuis Abidjan ou Paris.',
+      en: 'Each pair is lasted and burnished by hand in measured runs, then shipped in its cotton dust bag from Abidjan or Paris.',
+    },
+    interludeSku: 'AST-93',
+    interludeImage: '',
+  },
+  brandPage: {
+    heroKicker: { fr: 'La Maison ASTRANI', en: 'House of ASTRANI' },
+    heroBadge: { fr: 'Manifeste', en: 'Manifesto' },
+    heroTitle: { fr: 'Savoir-Faire & Héritage', en: 'Craftsmanship & Heritage' },
+    heroSubtitle: {
+      fr: 'Votre objectif, votre état d’esprit : Brillez. Des souliers façonnés à la main qui unissent tradition africaine et élégance contemporaine.',
+      en: 'Your Goal, Your Mindset: Shine. Handcrafted footwear uniting African heritage and contemporary elegance.',
+    },
+    heroPrimaryCta: { fr: 'Découvrir la Maison', en: 'Discover the House' },
+    heroSecondaryCta: { fr: 'Voir la collection', en: 'Explore collection' },
+    heroOriginNote: {
+      fr: 'Abidjan · Paris / Cuir pleine fleur / Façonné à la main',
+      en: 'Abidjan · Paris / Full-grain leather / Handcrafted',
+    },
+    heroImage: BRAND_HERO_SAVOIR_FAIRE,
+    pillars: [
+      { value: '100 %', label: { fr: 'Cuir pleine fleur véritable', en: 'Genuine full-grain leather' } },
+      { value: 'Abidjan', label: { fr: 'Savoir-faire artisanal ivoirien', en: 'Ivorian master craftsmanship' } },
+      { value: 'Paris', label: { fr: 'Direction artistique & exigence', en: 'Creative direction & precision' } },
+      { value: '3 sem.', label: { fr: 'Confection & livraison max.', en: 'Production & delivery max.' } },
+    ],
+    philosophyKicker: { fr: 'Notre Philosophie', en: 'Our Philosophy' },
+    philosophyTitle: { fr: 'L’élégance qui traverse les saisons', en: 'Elegance beyond passing trends' },
+    philosophyBody: {
+      fr: "Nous croyons que l'excellence réside dans l'authenticité et l'originalité. Pour nos clients, que nous appelons nos « Astres » car ils rayonnent par leur élégance et leur singularité, nous concevons des créations qui transcendent les tendances éphémères et offrent un morceau d'Afrique dans chaque confection. Notre promesse : des souliers d'une qualité supérieure, une histoire inspirante et l'occasion d'incarner la « Black Excellence ».",
+      en: 'We believe that true excellence lies in authenticity and originality. For our clients, whom we proudly call our "Stars" as they radiate elegance and distinction, we craft pieces that transcend ephemeral trends and offer a piece of Africa in every creation. Our promise: superior quality footwear, an inspiring story, and the opportunity to embody "Black Excellence".',
+    },
+    philosophyImage: BRAND_PHILOSOPHIE_IMAGE,
+    valuesKicker: { fr: 'Nos Valeurs', en: 'Our Values' },
+    valuesTitle: { fr: 'Trois principes fondateurs', en: 'Three guiding principles' },
+    valuesSubtitle: {
+      fr: 'Chaque décision de création, du choix de la peau jusqu’à la patine finale, répond à la même exigence.',
+      en: 'Every design choice, from leather selection to final burnishing, upholds the same standard.',
+    },
+    values: [
+      {
+        title: { fr: 'L’Esthétisme Éloquent', en: 'Eloquent Aestheticism' },
+        text: {
+          fr: "En quête d'excellence et d'élégance authentique, nous avons fait du « 100 % cuir » notre signature, alliant confort absolu, finesse et distinction.",
+          en: 'In pursuit of excellence and authentic elegance, we have made "100% leather" our trademark, combining comfort, finesse and grace.',
+        },
+      },
+      {
+        title: { fr: 'Engagement durable', en: 'Lasting commitment' },
+        text: {
+          fr: 'Nous nous engageons dans des méthodes de confection éthiques et durables, respectueuses des artisans et des matériaux nobles, pour un impact positif.',
+          en: 'We evolve toward ethical and sustainable production practices, respectful of the environment and local communities, for a positive long-term impact.',
+        },
+      },
+      {
+        title: { fr: 'Rigueur artisanale', en: 'Artisanal rigor' },
+        text: {
+          fr: "Portés par l'exigence du détail et l'audace créative, nous veillons avec une rigueur absolue au respect de nos procédés de fabrication artisanale.",
+          en: 'Driven by the desire to lead innovation in African craftsmanship, we meticulously ensure respect for every step of our manufacturing process.',
+        },
+      },
+    ],
+    visionKicker: { fr: 'Notre Engagement', en: 'Our Commitment' },
+    visionTitle: { fr: 'Notre Vision', en: 'Our Vision' },
+    visionBody: {
+      fr: "Astrani est le résultat d'une volonté profonde de promouvoir la « Black Excellence », afin de rendre hommage à la Terre Mère, notre chère Afrique, en valorisant son savoir-faire d'exception sur la scène internationale. Nous aspirons à devenir une référence majeure du soulier haut de gamme et un modèle entrepreneurial de « success-story made by Africa ».",
+      en: 'ASTRANI is born from a profound desire to champion "Black Excellence", paying tribute to the Motherland, our beloved Africa, by elevating its exceptional craftsmanship on the international stage. We aspire to become a leading reference in premium footwear and an entrepreneurial model of a "success story made by Africa".',
+    },
+    visionImage: BRAND_VISION_IMAGE,
+    storyKicker: { fr: 'Les Origines', en: 'The Origins' },
+    storyTitle: { fr: 'Notre Histoire', en: 'Our Story' },
+    storyBody: {
+      fr: "Astrani est l'histoire de deux juristes africains, Paul et André, qui, animés par leur passion pour l'élégance et leur désir de valoriser l'artisanat africain, ont fondé une maison de souliers mêlant tradition et modernité. De leur parcours académique à Paris est née une amitié solide et une vision partagée.",
+      en: 'ASTRANI is the story of two African legal professionals, Paul and André, whose shared passion for elegance and African craftsmanship led them to found a premium footwear house bridging heritage and contemporary design. Their academic journey in Paris fostered an enduring friendship and a unified vision.',
+    },
+    storySignature: { fr: '— Paul & André, fondateurs', en: '— Paul & André, founders' },
+    storyImage: BRAND_HISTOIRE_IMAGE,
+    ctaKicker: { fr: 'Maison ASTRANI', en: 'House of ASTRANI' },
+    ctaTitle: {
+      fr: 'Découvrez nos créations en cuir pleine fleur',
+      en: 'Explore our full-grain leather creations',
+    },
+    ctaBody: {
+      fr: 'Besoin d’un conseil pointure ou d’une commande personnalisée ? Notre conciergerie vous accompagne directement.',
+      en: 'Need sizing advice or a bespoke order? Our concierge is ready to assist you directly.',
+    },
+    ctaButton: { fr: 'Voir la collection', en: 'Explore collection' },
+    ctaWhatsappMessage: {
+      fr: 'Bonjour ASTRANI, je souhaite en savoir plus sur vos créations.',
+      en: 'Hello ASTRANI, I would like to learn more about your creations.',
+    },
+  },
+  footerConfig: {
+    tagline: {
+      fr: 'Votre objectif, votre état d’esprit : Brillez.',
+      en: 'Your Goal, Your Mindset : Shine.',
+    },
+    description: {
+      fr: "Souliers et mocassins d'exception en cuir véritable, façonnés à la main en Côte d'Ivoire — incarnant la Black Excellence.",
+      en: "Exceptional genuine leather footwear and loafers handcrafted in Côte d'Ivoire — embodying Black Excellence.",
+    },
+    newsletterHeading: { fr: 'Newsletter', en: 'Newsletter' },
+    newsletterDescription: {
+      fr: 'Recevez nos nouvelles créations, éditions limitées et récits d’atelier.',
+      en: 'Receive our new releases, limited editions, and atelier stories.',
+    },
+    socialLinks: [
+      { id: 'soc-ig', platform: 'Instagram', url: 'https://www.instagram.com/astranishoes?igsh=MTFlczdpZ2hoeTdzZA==' },
+      { id: 'soc-fb', platform: 'Facebook', url: 'https://www.facebook.com/share/1GQ6yhrtCD/?mibextid=wwXIfr' },
+      { id: 'soc-li', platform: 'LinkedIn', url: 'https://www.linkedin.com/company/astranigroup/' },
+    ],
+    copyright: {
+      fr: '© Astrani SARL. Tous droits réservés.',
+      en: '© Astrani SARL. All rights reserved.',
+    },
+    colBoutiqueTitle: { fr: 'Boutique', en: 'Boutique' },
+    colMaisonTitle: { fr: 'La Maison', en: 'The House' },
+    colHelpTitle: { fr: 'Aide & Services', en: 'Help & Services' },
+    colPreferencesTitle: { fr: 'Préférences', en: 'Preferences' },
+  },
+  cookieConfig: {
+    badge: { fr: 'Cookies & Confidentialité · RGPD', en: 'Cookies & Privacy · GDPR' },
+    bannerText: {
+      fr: 'Nous utilisons des cookies strictement nécessaires au fonctionnement du site (panier, session, sécurité). Avec votre accord, nous activons aussi les cookies de performance et les cookies fonctionnels.',
+      en: 'We use strictly necessary cookies to operate the site (bag, session, security). With your consent, we also enable performance and functional cookies.',
+    },
+    retentionDays: 30,
+    acceptAllLabel: { fr: 'Tout accepter', en: 'Accept all' },
+    rejectAllLabel: { fr: 'Tout refuser', en: 'Reject all' },
+    customizeLabel: { fr: 'Personnaliser', en: 'Customize' },
+    saveLabel: { fr: 'Enregistrer', en: 'Save choices' },
+    modalTitle: { fr: 'Gestion des cookies', en: 'Cookie preferences' },
+    modalDescription: {
+      fr: 'Trois types de cookies peuvent être déposés lors de votre visite : les cookies strictement nécessaires (toujours actifs), les cookies de performance et les cookies fonctionnels (optionnels).',
+      en: 'Three types of cookies may be used during your visit: strictly necessary cookies (always active), performance cookies, and functional cookies (optional).',
+    },
+    essentialTitle: {
+      fr: 'A. Cookies strictement nécessaires',
+      en: 'A. Strictly necessary cookies',
+    },
+    essentialDescription: {
+      fr: 'Indispensables à la navigation, aux zones sécurisées, au panier et à la protection contre les attaques malveillantes.',
+      en: 'Essential for browsing, secure areas, your shopping bag, and protection against malicious attacks.',
+    },
+    analyticsTitle: {
+      fr: 'B. Cookies de performance',
+      en: 'B. Performance cookies',
+    },
+    analyticsDescription: {
+      fr: 'Informations agrégées et anonymisées sur les pages consultées, les liens cliqués et l’appareil utilisé afin d’améliorer le site.',
+      en: 'Aggregated, anonymized insights on pages viewed, links clicked, and device details to improve the site.',
+    },
+    marketingTitle: {
+      fr: 'C. Cookies fonctionnels',
+      en: 'C. Functional cookies',
+    },
+    marketingDescription: {
+      fr: 'Mémorisation de vos choix passés (langue préférée, consentement cookies, préférences de connexion et d’affichage).',
+      en: 'Remembers your previous choices (preferred language, cookie consent, login and display preferences).',
+    },
+  },
 };
 
 export const INITIAL_PROMO_CODES: PromoCode[] = [
@@ -377,31 +652,54 @@ export const INITIAL_CMS_PAGES: CmsPage[] = [
   {
     id: 'cookies',
     slug: 'cookies',
-    title: { fr: 'Gestion des cookies', en: 'Cookie Management' },
+    title: { fr: 'Politique de cookies', en: 'Cookie Policy' },
     subtitle: {
-      fr: 'Utilisation des cookies et traceurs lors de votre visite sur notre site',
-      en: 'Use of cookies and trackers during your visit to our site',
+      fr: 'Utilisation des cookies et autres traceurs lors de votre visite sur notre site',
+      en: 'Use of cookies and other trackers during your visit to our website',
     },
     sections: [
       {
-        heading: { fr: '1. Qu’est-ce qu’un cookie ?', en: '1. What is a cookie?' },
+        heading: {
+          fr: 'Utilisation des cookies et autres traceurs lors de votre visite sur notre site',
+          en: 'Use of cookies and other trackers during your visit',
+        },
         body: {
-          fr: "Le terme « cookie » recouvre différents traceurs déposés ou lus sur votre ordinateur, tablette ou smartphone afin de reconnaître votre navigateur pendant leur durée de validité (cookies de session supprimés à la fermeture ou cookies permanents). Les données concernées incluent l'identifiant unique de session, l'adresse IP et l'identifiant de l'Espace Client.",
-          en: 'Cookies are small trackers stored on your device to recognize your browser during their validity period (session cookies deleted on close or persistent cookies). Collected categories include session identifiers, IP address, and client account identifiers.',
+          fr: "Pour permettre aux utilisateurs du site de bénéficier des services proposés par le site tels que la consultation de produits, l'inscription à certains services (newsletters, création de compte personnel, etc.), de l’optimisation de son utilisation, le site utilise des cookies et autres traceurs.\n\nVous pouvez à tout moment désactiver les cookies auxquels vous avez consenti, et ce gratuitement, à partir des possibilités de désactivation qui vous sont offertes et rappelées ci-après.",
+          en: 'To allow visitors to benefit from the services offered on the website — such as browsing products, subscribing to services (newsletters, creating a personal account, etc.), and optimizing site usage — the site uses cookies and other trackers.\n\nYou may disable cookies to which you have consented at any time, free of charge, using the opt-out options provided and outlined below.',
         },
       },
       {
-        heading: { fr: '2. Finalités des cookies', en: '2. Purpose of cookies' },
+        heading: { fr: 'Qu’est-ce qu’un cookie ?', en: 'What is a cookie?' },
         body: {
-          fr: "• Assurer le fonctionnement essentiel du site (panier, devise, langue, connexion sécurisée) ;\n• Mesurer et analyser la fréquentation pour améliorer l'ergonomie ;\n• Mémoriser vos préférences d'affichage et vos formulaires ;\n• Avec votre accord, personnaliser les offres et communications.",
-          en: '• Enable essential site features (cart, currency, language, secure login);\n• Measure and analyze traffic to improve usability;\n• Remember display preferences and form inputs;\n• With your consent, personalize offers and communications.',
+          fr: "Le terme « cookie » recouvre différents traceurs pouvant être déposés ou lus sur votre ordinateur, tablette ou smartphone lors de la consultation d'un site internet, d’une publicité ou de l'utilisation d'un logiciel par exemple.\n\nLes cookies vont être utilisés pour reconnaître votre navigateur pendant la durée de validité du cookie concerné et renvoyer au site certaines informations (par exemple un identifiant de session ou le choix d’une langue).\n\nSeul l'émetteur du cookie concerné est susceptible de lire ou de modifier les informations qui y sont contenues.\n\nIl existe différents types de cookies :\n\n• des cookies de session qui disparaissent dès que vous quittez le site ;\n• des cookies permanents qui demeurent sur votre équipement terminal jusqu’à expiration de leur durée de vie ou jusqu’à ce que vous les supprimiez à l’aide des fonctionnalités de votre navigateur.\n\nVous êtes informé que, lors de vos visites sur ce site, des cookies peuvent être installés sur votre équipement terminal.\n\nLes catégories de données collectées par l’intermédiaire de ces cookies sont les suivantes :\n\n• Identifiant unique associé à la session de navigation sur notre Site,\n• Adresse IP et identifiant de l’Espace Client.",
+          en: 'The term "cookie" covers various trackers that may be stored on or read from your computer, tablet, or smartphone when visiting a website, viewing an advertisement, or using software.\n\nCookies are used to recognize your browser during the validity period of the cookie concerned and send certain information back to the site (for example, a session identifier or language preference).\n\nOnly the issuer of the cookie is able to read or modify the information contained in it.\n\nThere are different types of cookies:\n\n• session cookies, which disappear as soon as you leave the site;\n• persistent cookies, which remain on your device until they expire or until you delete them using your browser settings.\n\nPlease note that during your visits to this website, cookies may be installed on your device.\n\nThe categories of data collected through these cookies are:\n\n• Unique identifier associated with your browsing session on our Site,\n• IP address and Customer Account identifier.',
         },
       },
       {
-        heading: { fr: '3. Exercer ou modifier vos choix', en: '3. Manage your choices' },
+        heading: { fr: 'Comment utilisons-nous les cookies ?', en: 'How do we use cookies?' },
         body: {
-          fr: "Lors de votre première visite, vous pouvez accepter ou refuser les cookies non essentiels. Vos choix sont conservés pendant 1 mois à compter du dépôt et peuvent être modifiés à tout moment depuis le lien « Gérer mes cookies » en pied de page.",
-          en: 'On your first visit, you may accept or decline non-essential cookies. Your preferences are retained for 1 month and can be changed anytime via the "Manage cookies" link in the footer.',
+          fr: "Actuellement, trois types de cookies peuvent être générés lorsque vous naviguez sur notre site : les cookies strictement nécessaires, les cookies de performance, les cookies fonctionnels.\n\nA. Cookies strictement nécessaires.\nCes cookies sont indispensables pour vous permettre de naviguer sur le site Internet et d’utiliser ses fonctionnalités, telles que l’accès aux zones sécurisées du site. Les cookies qui permettent aux boutiques en ligne de conserver vos articles dans votre panier pendant vos achats constituent un exemple de cookies strictement nécessaires, tout comme ceux qui protègent le site contre les attaques malveillantes.\nCes cookies étant nécessaires au fonctionnement du site Internet, l’outil de gestion des cookies ne vous permet pas de les refuser. Vous pouvez toutefois les désactiver dans les paramètres de votre navigateur. Ces cookies sont essentiels au bon fonctionnement du site. Si vous choisissez de désactiver ces cookies pour ce site, les fonctionnalités de celui-ci peuvent être considérablement réduites.\n\nB. Cookies de performance.\nCes cookies recueillent des informations sur la manière dont vous utilisez un site Internet, par exemple les pages que vous avez consultées et les liens sur lesquels vous avez cliqué. Aucune de ces informations ne peut être utilisée pour vous identifier. Elles sont toutes agrégées et, par conséquent, anonymisées. Leur seul objectif est d’améliorer les fonctionnalités du site Internet. Cela inclut les cookies provenant de services d’analyse tiers, à condition que ces cookies soient destinés à l’usage exclusif du propriétaire du site Internet consulté.\nLes informations statistiques sont utilisées pour améliorer notre site. Nous suivons, par exemple :\n\n• le nombre de visiteurs de chaque page ;\n• les données techniques relatives à l’appareil utilisé pour naviguer sur le site (telles que la version du navigateur et du système d’exploitation, et la taille de l’écran) : de mémoriser les préférences d'affichage de votre navigateur (langue utilisée, paramètres d'affichage, système d’exploitation utilisé, etc.) et d’adapter la présentation du site lors de vos visites, selon les matériels et logiciels de visualisation ou de lecture que comporte votre équipement terminal et qui sont utilisés pour la navigation sur notre site.\n\nCes cookies n’étant pas strictement nécessaires au fonctionnement du site Internet, l’outil de gestion des cookies vous permet de les refuser à tout moment. Cela peut toutefois limiter notre capacité à offrir la meilleure expérience possible aux clients.\n\nC. Cookies fonctionnels.\nCes cookies permettent à un site Internet de mémoriser les choix que vous avez faits par le passé, tels que votre langue préférée, le fait que vous ayez accepté les cookies, votre nom d’utilisateur et votre mot de passe afin que vous puissiez vous connecter automatiquement.\nCes cookies n’étant pas strictement nécessaires au fonctionnement du site Internet, l’outil de gestion des cookies vous permet de les refuser à tout moment. Cela peut toutefois nuire à votre expérience du site Internet.",
+          en: 'Currently, three types of cookies may be generated when you browse our website: strictly necessary cookies, performance cookies, and functional cookies.\n\nA. Strictly necessary cookies.\nThese cookies are essential to allow you to browse the website and use its features, such as accessing secure areas of the site. Cookies that allow online stores to keep items in your shopping bag while you shop are an example of strictly necessary cookies, as are those that protect the site against malicious attacks.\nBecause these cookies are required for the website to operate, the cookie management tool does not allow you to refuse them. However, you may disable them in your browser settings. If you choose to disable these cookies, site functionality may be significantly reduced.\n\nB. Performance cookies.\nThese cookies collect information about how you use a website, such as which pages you visit and which links you click. None of this information can be used to identify you; it is all aggregated and therefore anonymized. Its sole purpose is to improve website functionality. This includes cookies from third-party analytics services, provided they are exclusively used by the website owner.\nStatistical data is used to improve our website. For example, we track:\n\n• the number of visitors to each page;\n• technical data relating to the device used to browse the site (such as browser and operating system version, and screen size), to remember your browser display preferences (language, display settings, operating system, etc.) and adapt the presentation of the site during your visits.\n\nBecause these cookies are not strictly necessary for the website to function, the cookie management tool lets you decline them at any time. However, doing so may limit our ability to provide the best possible customer experience.\n\nC. Functional cookies.\nThese cookies allow a website to remember choices you have made in the past, such as your preferred language, whether you accepted cookies, and your login preferences so you can sign in automatically.\nBecause these cookies are not strictly necessary for the website to function, the cookie management tool lets you decline them at any time. However, doing so may affect your experience on the website.',
+        },
+      },
+      {
+        heading: {
+          fr: 'Comment exercer ou modifier mes choix quant à l’utilisation des cookies ?',
+          en: 'How can I exercise or change my cookie choices?',
+        },
+        body: {
+          fr: "Lors de votre première visite sur nos sites Internet, il vous sera demandé d’accepter ou de refuser les cookies. L’objectif est de permettre au site de mémoriser vos préférences (telles que votre nom d’utilisateur, votre langue, etc.) pendant une certaine durée. Ainsi, vous n’avez pas à les saisir de nouveau lorsque vous parcourez le site au cours de la même visite.\n\nVous pouvez modifier vos préférences à tout moment en cliquant sur le lien « Gérer les cookies » en bas de chaque page ou supprimer les cookies à l’aide de l’outil fourni par votre navigateur. Vous êtes informés, qu’en cas de refus exprimé pour le dépôt de certains cookies, nous ne pouvons être en mesure de vous proposer des services personnalisés.\n\nSachez que si vous acceptez l’utilisation des cookies, cette acceptation sera déposée sur votre équipement.\n\nSi vous ne souhaitez pas que des cookies soient installés ou lus sur votre équipement terminal, un cookie de refus sera déposé sur votre équipement, afin que ASTRANI enregistre l’information selon laquelle vous vous êtes opposé à l’utilisation de cookies. Si vous supprimez ce cookie de refus, il ne sera plus possible de vous identifier comme ayant refusé l’utilisation de cookies. Nous vous demanderons alors d’exprimer à nouveau vos préférences en matière de cookies.\n\nDe même, lorsque vous acceptez le dépôt de cookies, un cookie de consentement est installé.\n\nVos choix en matière de cookies sont enregistrés pendant 1 mois à compter du dépôt de cookie considéré sur votre terminal. Passé ce délai, ASTRANI sollicitera de nouveau votre accord pour le dépôt de cookies.",
+          en: 'During your first visit to our website, you will be asked to accept or refuse cookies. The goal is to allow the site to remember your preferences (such as username, language, etc.) for a set period so you do not have to re-enter them during the same visit.\n\nYou can change your preferences at any time by clicking the "Manage cookies" link at the bottom of each page, or delete cookies using your browser tools. Please note that if you refuse certain cookies, we may not be able to provide personalized services.\n\nIf you accept cookies, your consent will be stored on your device.\n\nIf you do not want cookies installed or read on your device, a refusal cookie will be stored so that ASTRANI records your objection. If you delete that refusal cookie, it will no longer be possible to recognize that you opted out, and we will ask you to express your preferences again.\n\nLikewise, when you accept cookies, a consent cookie is stored.\n\nYour cookie choices are saved for 1 month from the date the cookie is stored on your device. After that period, ASTRANI will request your consent again.',
+        },
+      },
+      {
+        heading: {
+          fr: 'Partage de l’utilisation de votre terminal avec d’autres personnes',
+          en: 'Sharing your device with other people',
+        },
+        body: {
+          fr: "Si votre terminal est utilisé par plusieurs personnes et lorsqu'un même terminal dispose de plusieurs logiciels de navigation, nous ne pouvons pas nous assurer de manière certaine que les services correspondent bien à votre propre utilisation de cet équipement terminal et non à celle d'un autre utilisateur de cet équipement terminal.\n\nLe partage avec d'autres personnes de l'utilisation de votre équipement terminal et la configuration des paramètres de votre navigateur à l'égard des cookies et autres traceurs, relèvent de votre libre choix et de votre responsabilité.",
+          en: 'If your device is used by multiple people or has multiple web browsers installed, we cannot guarantee that the services provided correspond specifically to your own use rather than that of another user of that device.\n\nSharing your device with others and configuring your browser settings regarding cookies and other trackers are solely your choice and responsibility.',
         },
       },
     ],

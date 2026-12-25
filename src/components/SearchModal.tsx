@@ -1,7 +1,7 @@
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Currency, Locale, Product, ProductCategory } from '../types/astrani';
-import { CATEGORY_LABELS, formatPrice, getEffectivePriceEur } from '../utils/format';
+import { CategoryConfig, Currency, Locale, Product, ProductCategory } from '../types/astrani';
+import { CATEGORY_LABELS, formatPrice, getCategoryLabel, getEffectivePriceEur } from '../utils/format';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -10,6 +10,7 @@ interface SearchModalProps {
   locale: Locale;
   currency: Currency;
   fxRates: Record<Currency, number>;
+  categories?: CategoryConfig[];
   onSelectProduct: (product: Product) => void;
 }
 
@@ -20,6 +21,7 @@ export function SearchModal({
   locale,
   currency,
   fxRates,
+  categories,
   onSelectProduct,
 }: SearchModalProps) {
   const [query, setQuery] = useState('');
@@ -113,8 +115,11 @@ export function SearchModal({
               className="rounded-xl border border-[#38251A]/12 bg-white px-3 py-2 text-[#241913] focus:outline-none focus:border-[#965A2B]"
             >
               <option value="all">{locale === 'fr' ? 'Catégorie : Toutes' : 'Category: All'}</option>
-              {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((cat) => (
-                <option key={cat} value={cat}>{CATEGORY_LABELS[cat][locale]}</option>
+              {(categories && categories.length > 0
+                ? categories.map((c) => c.id)
+                : (Object.keys(CATEGORY_LABELS) as ProductCategory[])
+              ).map((cat) => (
+                <option key={cat} value={cat}>{getCategoryLabel(cat, locale, categories)}</option>
               ))}
             </select>
             <input
@@ -212,7 +217,7 @@ export function SearchModal({
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-[11px] text-[#965A2B]">{CATEGORY_LABELS[product.category][locale]}</div>
+                      <div className="text-[11px] text-[#965A2B]">{getCategoryLabel(product.category, locale, categories)}</div>
                       <div className="text-[14px] font-semibold text-[#241913] truncate">{product.name[locale]}</div>
                       <div className="flex items-baseline gap-2 mt-0.5">
                         <span className="text-[13px] font-medium tabular-nums text-[#38251A]">

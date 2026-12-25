@@ -1,12 +1,14 @@
-import { Check, ArrowRight, Instagram, Facebook, Linkedin } from 'lucide-react';
+import { Check, ArrowRight, Globe, Instagram, Facebook, Linkedin } from 'lucide-react';
 import { useState } from 'react';
-import { Currency, GenderFilter, Locale, RouteView } from '../types/astrani';
+import { Currency, FooterConfig, GenderFilter, Locale, RouteView } from '../types/astrani';
 import { subscribeNewsletterInDb } from '../lib/firestoreService';
 import { Reveal } from './Reveal';
-import { BRAND_LOGO_OFFICIAL } from '../data/defaults';
+import { BRAND_LOGO_OFFICIAL, DEFAULT_SITE_SETTINGS } from '../data/defaults';
+import { sanitizeUrl } from '../utils/format';
 
 interface FooterProps {
   locale: Locale;
+  config?: FooterConfig;
   onLocaleChange: (locale: Locale) => void;
   currency: Currency;
   onCurrencyChange: (currency: Currency) => void;
@@ -17,26 +19,17 @@ interface FooterProps {
   onOpenGdpr: () => void;
 }
 
-const SOCIAL_LINKS = [
-  {
-    platform: 'Instagram',
-    url: 'https://www.instagram.com/astranishoes?igsh=MTFlczdpZ2hoeTdzZA==',
-    Icon: Instagram,
-  },
-  {
-    platform: 'Facebook',
-    url: 'https://www.facebook.com/share/1GQ6yhrtCD/?mibextid=wwXIfr',
-    Icon: Facebook,
-  },
-  {
-    platform: 'LinkedIn',
-    url: 'https://www.linkedin.com/company/astranigroup/',
-    Icon: Linkedin,
-  },
-];
+function socialIconFor(platform: string) {
+  const key = platform.toLowerCase();
+  if (key.includes('insta')) return Instagram;
+  if (key.includes('face')) return Facebook;
+  if (key.includes('link')) return Linkedin;
+  return Globe;
+}
 
 export function Footer({
   locale,
+  config,
   onLocaleChange,
   currency,
   onCurrencyChange,
@@ -46,6 +39,7 @@ export function Footer({
   onOpenPage,
   onOpenGdpr,
 }: FooterProps) {
+  const cfg = config || DEFAULT_SITE_SETTINGS.footerConfig!;
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
 
@@ -94,15 +88,11 @@ export function Footer({
                 </span>
               </span>
               <span className="text-[9px] uppercase tracking-[0.28em] text-[#d4af37] font-medium block mt-2">
-                {locale === 'fr'
-                  ? 'Votre objectif, votre état d’esprit : Brillez.'
-                  : 'Your Goal, Your Mindset : Shine.'}
+                {cfg.tagline[locale]}
               </span>
             </button>
             <p className="text-[13px] leading-relaxed text-[#E3D8C8] max-w-sm">
-              {locale === 'fr'
-                ? "Souliers et mocassins d'exception en cuir véritable, façonnés à la main en Côte d'Ivoire — incarnant la Black Excellence."
-                : "Exceptional genuine leather footwear and loafers handcrafted in Côte d'Ivoire — embodying Black Excellence."}
+              {cfg.description[locale]}
             </p>
 
             {/* Newsletter */}
@@ -111,12 +101,10 @@ export function Footer({
                 htmlFor="newsletter-email"
                 className="text-[11px] uppercase tracking-[0.16em] text-[#D9B24C] font-medium block"
               >
-                {locale === 'fr' ? 'Newsletter' : 'Newsletter'}
+                {cfg.newsletterHeading[locale]}
               </label>
               <p className="text-[12.5px] leading-relaxed text-[#E3D8C8]/90">
-                {locale === 'fr'
-                  ? 'Recevez nos nouvelles créations, éditions limitées et récits d’atelier.'
-                  : 'Receive our new releases, limited editions, and atelier stories.'}
+                {cfg.newsletterDescription[locale]}
               </p>
               <div className="flex items-center gap-2 p-1 rounded-full bg-[#FAF6EE]/10 border border-[#FAF6EE]/18 focus-within:border-[#D9B24C] transition-colors mt-0.5">
                 <input
@@ -157,25 +145,30 @@ export function Footer({
 
             {/* Social links from FooterSettingSeeder.php */}
             <div className="flex items-center gap-3 pt-2">
-              {SOCIAL_LINKS.map(({ platform, url, Icon }) => (
-                <a
-                  key={platform}
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={platform}
-                  className="w-9 h-9 rounded-full border border-[#FAF6EE]/20 flex items-center justify-center text-[#E3D8C8] hover:text-[#D9B24C] hover:border-[#D9B24C] transition-colors"
-                >
-                  <Icon className="w-4 h-4" strokeWidth={1.6} />
-                </a>
-              ))}
+              {cfg.socialLinks.map((soc) => {
+                const safeHref = sanitizeUrl(soc.url);
+                if (!safeHref) return null;
+                const Icon = socialIconFor(soc.platform);
+                return (
+                  <a
+                    key={soc.id}
+                    href={safeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={soc.platform}
+                    className="w-9 h-9 rounded-full border border-[#FAF6EE]/20 flex items-center justify-center text-[#E3D8C8] hover:text-[#D9B24C] hover:border-[#D9B24C] transition-colors"
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.6} />
+                  </a>
+                );
+              })}
             </div>
           </div>
 
           {/* Column 1: Boutique */}
           <div className="md:col-span-2 space-y-3 text-[13px]">
             <h3 className="text-[11px] uppercase tracking-[0.14em] text-[#D9B24C] font-medium">
-              {locale === 'fr' ? 'Boutique' : 'Boutique'}
+              {cfg.colBoutiqueTitle[locale]}
             </h3>
             <ul className="space-y-2 text-[#E3D8C8]">
               <li>
@@ -220,7 +213,7 @@ export function Footer({
           {/* Column 2: La Maison */}
           <div className="md:col-span-2 space-y-3 text-[13px]">
             <h3 className="text-[11px] uppercase tracking-[0.14em] text-[#D9B24C] font-medium">
-              {locale === 'fr' ? 'La Maison' : 'The House'}
+              {cfg.colMaisonTitle[locale]}
             </h3>
             <ul className="space-y-2 text-[#E3D8C8]">
               <li>
@@ -256,7 +249,7 @@ export function Footer({
           {/* Column 3: Aide & Services */}
           <div className="md:col-span-2 space-y-3 text-[13px]">
             <h3 className="text-[11px] uppercase tracking-[0.14em] text-[#D9B24C] font-medium">
-              {locale === 'fr' ? 'Aide & Services' : 'Help & Services'}
+              {cfg.colHelpTitle[locale]}
             </h3>
             <ul className="space-y-2 text-[#E3D8C8]">
               <li>
@@ -301,7 +294,7 @@ export function Footer({
           {/* Column 4: Préférences & Back-Office */}
           <div className="md:col-span-2 space-y-3 text-[13px]">
             <h3 className="text-[11px] uppercase tracking-[0.14em] text-[#D9B24C] font-medium">
-              {locale === 'fr' ? 'Préférences' : 'Preferences'}
+              {cfg.colPreferencesTitle[locale]}
             </h3>
             <div className="flex flex-wrap gap-2">
               <select
@@ -331,7 +324,7 @@ export function Footer({
                 onClick={onOpenGdpr}
                 className="editorial-link text-left hover:text-white cursor-pointer block"
               >
-                {locale === 'fr' ? 'Gérer mes cookies' : 'Manage cookies'}
+                {locale === 'fr' ? 'Gérer les cookies' : 'Manage cookies'}
               </button>
               <button
                 type="button"
@@ -348,7 +341,7 @@ export function Footer({
       {/* Bottom Legal Links matching FooterSettingSeeder.php */}
       <div className="border-t border-[#FAF6EE]/10">
         <div className="max-w-[1400px] mx-auto px-5 sm:px-6 lg:px-10 py-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 text-[12px] text-[#D6C9B8]">
-          <span>© Astrani SARL. {locale === 'fr' ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
+          <span>{cfg.copyright[locale]}</span>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <button
               type="button"

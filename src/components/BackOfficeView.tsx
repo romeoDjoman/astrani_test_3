@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
+  BarChart3,
   Check,
+  Cookie,
   Copy,
   Database,
   Download,
   FileText,
   Globe2,
   Image as ImageIcon,
+  Layers,
   LayoutDashboard,
   Mail,
   Megaphone,
@@ -21,23 +24,30 @@ import {
   ShieldAlert,
   Star,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
+  addAdminInDb,
   deleteCmsPageInDb,
   deleteProductInDb,
   deletePromoCodeInDb,
   deletePromotionInDb,
   deleteReviewInDb,
+  deleteUserProfileForAdmin,
+  fetchAllAdminsForAdmin,
   fetchAllOrdersForAdmin,
   fetchAllPagesForAdmin,
   fetchAllPromoCodesFromDb,
   fetchAllReturnsForAdmin,
   fetchAllReviewsForAdmin,
+  fetchAllUsersForAdmin,
+  fetchAnalyticsEventsForAdmin,
   fetchContactMessagesForAdmin,
   fetchNewsletterForAdmin,
   fetchPromotionsFromDb,
+  removeAdminInDb,
   saveCmsPageToDb,
   savePromoCodeToDb,
   savePromotionToDb,
@@ -49,6 +59,17 @@ import {
   updateOrderStatusInDb,
   upsertProductInDb,
 } from '../lib/firestoreService';
+import { AnalyticsPanel } from './admin/AnalyticsPanel';
+import { UsersAdminsPanel } from './admin/UsersAdminsPanel';
+import {
+  BrandPageEditor,
+  CategoriesEditor,
+  CollectionPageEditor,
+  CookieConfigEditor,
+  FooterEditor,
+  getAllMediaOptions,
+  HomeShowcaseEditor,
+} from './admin/ContentEditors';
 import {
   BUYER_PERSONAS,
   COMPETITIVE_BENCHMARK,
@@ -56,6 +77,7 @@ import {
   SEO_KEYWORDS,
 } from '../data/operations';
 import {
+  DEFAULT_SITE_SETTINGS,
   INITIAL_CMS_PAGES,
   INITIAL_PROMO_CODES,
   INITIAL_PROMOTIONS,
@@ -63,9 +85,12 @@ import {
   REPOSITORY_MEDIA_LIBRARY,
 } from '../data/defaults';
 import {
+  AdminRecord,
+  AnalyticsEvent,
   CmsPage,
   ContactMessage,
   Currency,
+  CustomMediaItem,
   Locale,
   NewsletterSubscriber,
   OrderRecord,
@@ -77,11 +102,13 @@ import {
   PromoCode,
   PromotionCampaign,
   SiteSettings,
+  UserProfile,
   WarehouseMode,
 } from '../types/astrani';
 import {
   CATEGORY_LABELS,
   formatPrice,
+  getCategoryLabel,
   ORDER_STATUS_LABELS,
   slugify,
   WAREHOUSE_LABELS,
@@ -102,12 +129,16 @@ interface BackOfficeViewProps {
 
 type AdminSection =
   | 'overview'
+  | 'analytics'
   | 'catalog'
   | 'media'
+  | 'pagesContent'
+  | 'cookies'
   | 'orders'
   | 'returns'
   | 'marketing'
   | 'reviews'
+  | 'users'
   | 'community'
   | 'cms'
   | 'settings'
@@ -115,12 +146,16 @@ type AdminSection =
 
 const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Vue d’ensemble', icon: LayoutDashboard },
-  { id: 'catalog', label: 'Catalogue & Stocks', icon: ShoppingBag },
-  { id: 'media', label: 'Collections & Médias', icon: ImageIcon },
+  { id: 'analytics', label: 'Analytiques', icon: BarChart3 },
+  { id: 'catalog', label: 'Catalogue & Catégories', icon: ShoppingBag },
+  { id: 'media', label: 'Hero & Médias', icon: ImageIcon },
+  { id: 'pagesContent', label: 'Vitrine, Marque & Footer', icon: Layers },
+  { id: 'cookies', label: 'Cookies & RGPD', icon: Cookie },
   { id: 'orders', label: 'Commandes', icon: Package },
   { id: 'returns', label: 'Retours clients', icon: RotateCcw },
   { id: 'marketing', label: 'Promos & Codes', icon: Megaphone },
   { id: 'reviews', label: 'Modération avis', icon: Star },
+  { id: 'users', label: 'Comptes & Admins', icon: Users },
   { id: 'community', label: 'Newsletter & Messages', icon: Mail },
   { id: 'cms', label: 'Pages CMS', icon: FileText },
   { id: 'settings', label: 'Paramètres du site', icon: Settings },
@@ -153,11 +188,20 @@ export function BackOfficeView({
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
   const [pages, setPages] = useState<CmsPage[]>(INITIAL_CMS_PAGES);
+  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [adminsList, setAdminsList] = useState<AdminRecord[]>([]);
+  const [analyticsEvents, setAnalyticsEvents] = useState<AnalyticsEvent[]>([]);
   const [draftSettings, setDraftSettings] = useState<SiteSettings>(settings);
   const [loadingData, setLoadingData] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [catalogFilter, setCatalogFilter] = useState<'all' | Product['gender']>('all');
   const [mediaGroup, setMediaGroup] = useState<'all' | MediaAssetItem['group']>('all');
+  const [newMedia, setNewMedia] = useState<{ label: string; group: CustomMediaItem['group']; src: string }>({
+    label: '',
+    group: 'collection',
+    src: '',
+  });
+  const [contentTab, setContentTab] = useState<'home' | 'collection' | 'brand' | 'footer'>('home');
 
   // Product editor state
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -209,7 +253,7 @@ export function BackOfficeView({
     if (!isAdmin) return;
     setLoadingData(true);
     try {
-      const [ords, rets, pcs, camps, revs, subs, msgs, pgs] = await Promise.all([
+      const [ords, rets, pcs, camps, revs, subs, msgs, pgs, usrs, adms, evts] = await Promise.all([
         fetchAllOrdersForAdmin(),
         fetchAllReturnsForAdmin(),
         fetchAllPromoCodesFromDb(),
@@ -218,6 +262,9 @@ export function BackOfficeView({
         fetchNewsletterForAdmin(),
         fetchContactMessagesForAdmin(),
         fetchAllPagesForAdmin(),
+        fetchAllUsersForAdmin().catch(() => [] as UserProfile[]),
+        fetchAllAdminsForAdmin().catch(() => [] as AdminRecord[]),
+        fetchAnalyticsEventsForAdmin(500).catch(() => [] as AnalyticsEvent[]),
       ]);
       const mergedPagesMap = new Map<string, CmsPage>();
       for (const p of INITIAL_CMS_PAGES) mergedPagesMap.set(p.slug, p);
@@ -234,6 +281,9 @@ export function BackOfficeView({
       setSubscribers(subs);
       setMessages(msgs);
       setPages(mergedPages);
+      setUsersList(usrs);
+      setAdminsList(adms);
+      setAnalyticsEvents(evts);
       onPromotionsChanged(resolvedCampaigns);
       onPagesChanged(mergedPages);
     } catch (err) {
@@ -655,6 +705,145 @@ export function BackOfficeView({
             </div>
           )}
 
+          {/* ANALYTICS */}
+          {section === 'analytics' && (
+            <AnalyticsPanel
+              locale={locale}
+              currency={currency}
+              currencyRates={settings.currencyRates}
+              events={analyticsEvents}
+              orders={orders}
+              products={products}
+              users={usersList}
+              loading={loadingData}
+              onRefresh={loadAdminData}
+            />
+          )}
+
+          {/* PAGES CONTENT: HOME SHOWCASE, COLLECTION, BRAND & FOOTER */}
+          {section === 'pagesContent' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="font-display text-[30px] text-[#38251A]">
+                  Vitrine, Collection, Marque & Footer
+                </h1>
+                <p className="text-[13px] text-[#63554A]">
+                  Éditez tous les textes bilingues (FR/EN), images et sélections produits affichés sur la boutique.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {([
+                  ['home', 'Accueil (Vitrine)'],
+                  ['collection', 'Page Collection'],
+                  ['brand', 'Page La Marque'],
+                  ['footer', 'Pied de page (Footer)'],
+                ] as [typeof contentTab, string][]).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setContentTab(id)}
+                    className={`px-4 py-2 rounded-full text-[13px] font-medium cursor-pointer transition-colors ${
+                      contentTab === id
+                        ? 'bg-[#38251A] text-[#FAF6EE]'
+                        : 'bg-[#EFE8DC] text-[#38251A] hover:bg-[#E4D9C7]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {contentTab === 'home' && (
+                <HomeShowcaseEditor
+                  settings={draftSettings}
+                  products={products}
+                  allMedia={getAllMediaOptions(draftSettings)}
+                  onChange={(homeShowcase) => setDraftSettings({ ...draftSettings, homeShowcase })}
+                  onSave={() => handleSaveSettings()}
+                />
+              )}
+              {contentTab === 'collection' && (
+                <CollectionPageEditor
+                  config={draftSettings.collectionPage || DEFAULT_SITE_SETTINGS.collectionPage!}
+                  allMedia={getAllMediaOptions(draftSettings)}
+                  onChange={(collectionPage) => setDraftSettings({ ...draftSettings, collectionPage })}
+                  onSave={() => handleSaveSettings()}
+                />
+              )}
+              {contentTab === 'brand' && (
+                <BrandPageEditor
+                  config={draftSettings.brandPage || DEFAULT_SITE_SETTINGS.brandPage!}
+                  allMedia={getAllMediaOptions(draftSettings)}
+                  onChange={(brandPage) => setDraftSettings({ ...draftSettings, brandPage })}
+                  onSave={() => handleSaveSettings()}
+                />
+              )}
+              {contentTab === 'footer' && (
+                <FooterEditor
+                  config={draftSettings.footerConfig || DEFAULT_SITE_SETTINGS.footerConfig!}
+                  onChange={(footerConfig) => setDraftSettings({ ...draftSettings, footerConfig })}
+                  onSave={() => handleSaveSettings()}
+                />
+              )}
+            </div>
+          )}
+
+          {/* COOKIES & GDPR */}
+          {section === 'cookies' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="font-display text-[30px] text-[#38251A]">Cookies & RGPD</h1>
+                <p className="text-[13px] text-[#63554A]">
+                  Personnalisez le bandeau affiché à la première visite et la fenêtre de préférences cookies.
+                </p>
+              </div>
+              <CookieConfigEditor
+                config={draftSettings.cookieConfig || DEFAULT_SITE_SETTINGS.cookieConfig!}
+                onChange={(cookieConfig) => setDraftSettings({ ...draftSettings, cookieConfig })}
+                onSave={() => handleSaveSettings()}
+              />
+            </div>
+          )}
+
+          {/* USERS & ADMINS */}
+          {section === 'users' && (
+            <UsersAdminsPanel
+              locale={locale}
+              currency={currency}
+              currencyRates={settings.currencyRates}
+              users={usersList}
+              admins={adminsList}
+              orders={orders}
+              currentUserEmail={user.email}
+              onDeleteUser={async (uid) => {
+                try {
+                  await deleteUserProfileForAdmin(uid);
+                  setUsersList((prev) => prev.filter((u) => u.uid !== uid));
+                  notify('Profil utilisateur supprimé.');
+                } catch (err) {
+                  fail(err);
+                }
+              }}
+              onAddAdmin={async (uid, email) => {
+                try {
+                  await addAdminInDb(uid, email);
+                  await loadAdminData();
+                  notify(`Administrateur ajouté : ${email}`);
+                } catch (err) {
+                  fail(err);
+                }
+              }}
+              onRemoveAdmin={async (uid) => {
+                try {
+                  await removeAdminInDb(uid);
+                  await loadAdminData();
+                  notify('Droits administrateur révoqués.');
+                } catch (err) {
+                  fail(err);
+                }
+              }}
+            />
+          )}
+
           {/* CATALOG */}
           {section === 'catalog' && (() => {
             const visibleCatalog = products.filter(
@@ -817,9 +1006,15 @@ export function BackOfficeView({
                         }
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                       >
-                        {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((cat) => (
-                          <option key={cat} value={cat}>
-                            {CATEGORY_LABELS[cat].fr}
+                        {(draftSettings.categories && draftSettings.categories.length > 0
+                          ? draftSettings.categories.map((c) => ({ id: c.id, label: c.label.fr }))
+                          : Object.keys(CATEGORY_LABELS).map((cat) => ({
+                              id: cat,
+                              label: CATEGORY_LABELS[cat].fr,
+                            }))
+                        ).map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.label}
                           </option>
                         ))}
                       </select>
@@ -989,7 +1184,7 @@ export function BackOfficeView({
                                     {p.name.fr}
                                   </p>
                                   <p className="text-[11px] font-mono text-[#63554A]">
-                                    {p.sku} · {CATEGORY_LABELS[p.category].fr}
+                                    {p.sku} · {getCategoryLabel(p.category, 'fr', draftSettings.categories)}
                                   </p>
                                 </div>
                               </div>
@@ -1030,6 +1225,12 @@ export function BackOfficeView({
                     </table>
                   </div>
                 </div>
+
+                <CategoriesEditor
+                  categories={draftSettings.categories || DEFAULT_SITE_SETTINGS.categories || []}
+                  onChange={(categories) => setDraftSettings({ ...draftSettings, categories })}
+                  onSave={() => handleSaveSettings()}
+                />
               </div>
             );
           })()}
@@ -1193,6 +1394,69 @@ export function BackOfficeView({
                             }}
                             placeholder="Description (FR)"
                             className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white p-3"
+                          />
+                          <input
+                            value={slide.kicker.en}
+                            onChange={(e) => {
+                              const next = [...draftSettings.heroSlides];
+                              next[idx] = {
+                                ...slide,
+                                kicker: { ...slide.kicker, en: e.target.value },
+                              };
+                              setDraftSettings({ ...draftSettings, heroSlides: next });
+                            }}
+                            placeholder="Surtitre (EN)"
+                            className="rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
+                          />
+                          <input
+                            value={slide.ctaLabel.en}
+                            onChange={(e) => {
+                              const next = [...draftSettings.heroSlides];
+                              next[idx] = {
+                                ...slide,
+                                ctaLabel: { ...slide.ctaLabel, en: e.target.value },
+                              };
+                              setDraftSettings({ ...draftSettings, heroSlides: next });
+                            }}
+                            placeholder="Label bouton (EN)"
+                            className="rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
+                          />
+                          <input
+                            value={slide.title.en}
+                            onChange={(e) => {
+                              const next = [...draftSettings.heroSlides];
+                              next[idx] = {
+                                ...slide,
+                                title: { ...slide.title, en: e.target.value },
+                              };
+                              setDraftSettings({ ...draftSettings, heroSlides: next });
+                            }}
+                            placeholder="Titre principal (EN)"
+                            className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
+                          />
+                          <textarea
+                            rows={2}
+                            value={slide.subtitle.en}
+                            onChange={(e) => {
+                              const next = [...draftSettings.heroSlides];
+                              next[idx] = {
+                                ...slide,
+                                subtitle: { ...slide.subtitle, en: e.target.value },
+                              };
+                              setDraftSettings({ ...draftSettings, heroSlides: next });
+                            }}
+                            placeholder="Description (EN)"
+                            className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white p-3"
+                          />
+                          <input
+                            value={slide.image}
+                            onChange={(e) => {
+                              const next = [...draftSettings.heroSlides];
+                              next[idx] = { ...slide, image: e.target.value };
+                              setDraftSettings({ ...draftSettings, heroSlides: next });
+                            }}
+                            placeholder="URL image Hero (https://... ou /src/...)"
+                            className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-mono text-[12px]"
                           />
                           <div className="sm:col-span-2 flex justify-between items-center">
                             <span className="font-mono text-[11px] text-[#63554A] truncate">
@@ -1427,6 +1691,86 @@ export function BackOfficeView({
                       ))}
                     </div>
                   </div>
+
+                  {/* Add Custom Media URL */}
+                  <div className="rounded-2xl bg-[#FAF6EE] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-[12.5px]">
+                    <input
+                      placeholder="Libellé du média"
+                      value={newMedia.label}
+                      onChange={(e) => setNewMedia({ ...newMedia, label: e.target.value })}
+                      className="sm:col-span-3 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
+                    />
+                    <select
+                      value={newMedia.group}
+                      onChange={(e) =>
+                        setNewMedia({ ...newMedia, group: e.target.value as CustomMediaItem['group'] })
+                      }
+                      className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
+                    >
+                      <option value="hero">Hero</option>
+                      <option value="collection">Collections</option>
+                      <option value="maison">La Marque</option>
+                      <option value="marque">Identité</option>
+                      <option value="studio">Studio</option>
+                    </select>
+                    <input
+                      placeholder="URL de l’image (https://...)"
+                      value={newMedia.src}
+                      onChange={(e) => setNewMedia({ ...newMedia, src: e.target.value })}
+                      className="sm:col-span-5 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newMedia.label.trim() || !newMedia.src.trim()) return;
+                        const nextCustom: CustomMediaItem[] = [
+                          {
+                            id: `media_${Date.now()}`,
+                            label: newMedia.label.trim(),
+                            group: newMedia.group,
+                            src: newMedia.src.trim(),
+                          },
+                          ...(draftSettings.customMedia || []),
+                        ];
+                        const next = { ...draftSettings, customMedia: nextCustom };
+                        setDraftSettings(next);
+                        setNewMedia({ label: '', group: 'collection', src: '' });
+                        handleSaveSettings(next);
+                      }}
+                      className="sm:col-span-2 rounded-full bg-[#38251A] text-[#FAF6EE] px-4 py-2 font-medium hover:bg-[#965A2B] cursor-pointer"
+                    >
+                      + Ajouter
+                    </button>
+                  </div>
+
+                  {(draftSettings.customMedia || []).length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {(draftSettings.customMedia || []).map((asset) => (
+                        <div key={asset.id} className="rounded-2xl bg-[#FAF6EE] overflow-hidden p-2 space-y-2">
+                          <div className="aspect-[4/3] rounded-xl overflow-hidden bg-bone">
+                            <img src={asset.src} alt={asset.label} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-1">
+                            <span className="text-[11.5px] font-medium truncate text-[#38251A]">{asset.label}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = {
+                                  ...draftSettings,
+                                  customMedia: (draftSettings.customMedia || []).filter((m) => m.id !== asset.id),
+                                };
+                                setDraftSettings(next);
+                                handleSaveSettings(next);
+                              }}
+                              className="text-[#63554A] hover:text-red-700 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                     {visibleAssets.map((asset) => (
@@ -1990,22 +2334,75 @@ export function BackOfficeView({
           {/* CMS */}
           {section === 'cms' && (
             <div className="space-y-5">
-              <h1 className="font-display text-[30px] text-[#38251A]">Pages CMS & Légales</h1>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="font-display text-[30px] text-[#38251A]">Pages CMS & Légales</h1>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingPage({
+                      id: `page-${Date.now()}`,
+                      slug: `page-${Date.now()}`,
+                      title: { fr: 'Nouvelle page', en: 'New page' },
+                      subtitle: { fr: '', en: '' },
+                      sections: [{ heading: { fr: 'Section 1', en: 'Section 1' }, body: { fr: '', en: '' } }],
+                      isPublished: true,
+                    })
+                  }
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nouvelle page</span>
+                </button>
+              </div>
               {editingPage && (
                 <form
                   onSubmit={handleSavePage}
                   className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4"
                 >
-                  <input
-                    value={editingPage.title.fr}
-                    onChange={(e) =>
-                      setEditingPage({
-                        ...editingPage,
-                        title: { ...editingPage.title, fr: e.target.value },
-                      })
-                    }
-                    className="w-full rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2.5 font-semibold"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                    <input
+                      value={editingPage.title.fr}
+                      onChange={(e) =>
+                        setEditingPage({
+                          ...editingPage,
+                          title: { ...editingPage.title, fr: e.target.value },
+                        })
+                      }
+                      placeholder="Titre (FR)"
+                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2.5 font-semibold"
+                    />
+                    <input
+                      value={editingPage.title.en}
+                      onChange={(e) =>
+                        setEditingPage({
+                          ...editingPage,
+                          title: { ...editingPage.title, en: e.target.value },
+                        })
+                      }
+                      placeholder="Title (EN)"
+                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2.5"
+                    />
+                    <input
+                      value={editingPage.slug}
+                      onChange={(e) =>
+                        setEditingPage({
+                          ...editingPage,
+                          slug: slugify(e.target.value),
+                        })
+                      }
+                      placeholder="slug-url"
+                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2 font-mono text-[12px]"
+                    />
+                    <label className="flex items-center gap-2 text-[13px] text-[#38251A] px-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingPage.isPublished}
+                        onChange={(e) => setEditingPage({ ...editingPage, isPublished: e.target.checked })}
+                        className="accent-[#965A2B]"
+                      />
+                      Page publiée
+                    </label>
+                  </div>
                   {editingPage.sections.map((sec, idx) => (
                     <div key={idx} className="space-y-2 p-3 rounded-2xl bg-[#FAF6EE]">
                       <input
@@ -2035,7 +2432,22 @@ export function BackOfficeView({
                       />
                     </div>
                   ))}
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingPage({
+                          ...editingPage,
+                          sections: [
+                            ...editingPage.sections,
+                            { heading: { fr: 'Nouvelle section', en: 'New section' }, body: { fr: '', en: '' } },
+                          ],
+                        })
+                      }
+                      className="px-4 py-2 rounded-full bg-[#EFE8DC] text-[#38251A] text-[13px] cursor-pointer"
+                    >
+                      + Section
+                    </button>
                     <button
                       type="submit"
                       className="px-5 py-2 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] cursor-pointer"

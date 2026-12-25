@@ -54,7 +54,7 @@ export function getEffectivePriceEur(product: Product): number {
   return product.priceEur;
 }
 
-export const CATEGORY_LABELS: Record<ProductCategory, { fr: string; en: string }> = {
+export const CATEGORY_LABELS: Record<string, { fr: string; en: string }> = {
   mocassins: { fr: 'Mocassins', en: 'Loafers' },
   richelieus: { fr: 'Richelieus', en: 'Oxfords' },
   bottes: { fr: 'Bottes', en: 'Boots' },
@@ -62,6 +62,31 @@ export const CATEGORY_LABELS: Record<ProductCategory, { fr: string; en: string }
   sandales: { fr: 'Sandales', en: 'Sandals' },
   sacs_accessoires: { fr: 'Sacs & accessoires', en: 'Bags & accessories' },
 };
+
+export function getCategoryLabel(
+  categoryId: string,
+  locale: Locale,
+  categories?: { id: string; label: { fr: string; en: string } }[]
+): string {
+  const custom = categories?.find((c) => c.id === categoryId);
+  if (custom) return custom.label[locale] || custom.label.fr || categoryId;
+  return CATEGORY_LABELS[categoryId]?.[locale] || categoryId;
+}
+
+export function sanitizeUrl(raw?: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, { fr: string; en: string }> = {
   pending: { fr: 'En attente', en: 'Pending' },

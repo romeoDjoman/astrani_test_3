@@ -9,7 +9,7 @@
         "slug": { "type": "string", "minLength": 2, "maxLength": 128 },
         "collection": { "type": "string", "maxLength": 80 },
         "gender": { "type": "string", "enum": ["homme", "femme", "unisex"] },
-        "category": { "type": "string", "enum": ["mocassins", "richelieus", "bottes", "sandales", "escarpins", "sacs_accessoires"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 64 },
         "subCategory": { "type": "string", "maxLength": 80 },
         "name": { "type": "object" },
         "subtitle": { "type": "object" },
@@ -222,6 +222,13 @@
         "complianceItems": { "type": "array" },
         "currencyRates": { "type": "object" },
         "sizeGuides": { "type": "array" },
+        "categories": { "type": "array" },
+        "customMedia": { "type": "array" },
+        "homeShowcase": { "type": "object" },
+        "collectionPage": { "type": "object" },
+        "brandPage": { "type": "object" },
+        "footerConfig": { "type": "object" },
+        "cookieConfig": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["whatsappNumber", "maintenanceMode", "warehouseMode", "updatedAt"]
@@ -235,6 +242,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "createdAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Anonymized GDPR-gated storefront telemetry event readable only by admins.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["page_view", "product_view", "add_to_cart", "checkout_start", "purchase"] },
+        "path": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 140 },
+        "locale": { "type": "string", "enum": ["fr", "en"] },
+        "sessionId": { "type": "string", "minLength": 4, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "path", "locale", "sessionId", "createdAt"]
     }
   },
   "firestore": {
@@ -250,6 +272,7 @@
     "/contactMessages/{msgId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact form messages." },
     "/pages/{pageId}": { "schema": { "$ref": "#/entities/CmsPage" }, "description": "CMS editorial & legal pages." },
     "/siteSettings/{docId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Global site configuration document." },
-    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Trusted admin users." }
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminRecord" }, "description": "Trusted admin users." },
+    "/analyticsEvents/{eventId}": { "schema": { "$ref": "#/entities/AnalyticsEvent" }, "description": "GDPR-gated anonymized storefront analytics." }
   }
 }
