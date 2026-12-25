@@ -13,7 +13,7 @@ import { INITIAL_PRODUCTS } from './catalog';
 import { DEFAULT_WHATSAPP_NUMBER, DEFAULT_WHATSAPP_TEMPLATE, FX_RATES } from '../utils/format';
 
 export const BRAND_LOGO_OFFICIAL = '/assets/aistudio/Logo_fond_blanc_da1cbaa7.png';
-export const BRAND_FAVICON = '/assets/aistudio/fav_astrani-2_03283910.png';
+export const BRAND_FAVICON = '/favicon-astrani.png';
 export const BRAND_LOGO_DARK = BRAND_LOGO_OFFICIAL;
 export const BRAND_LOGO_WHITE = '/src/assets/brand/astrani-logo-white.svg';
 export const BRAND_LOGO_GOLD = '/src/assets/brand/astrani-logo-gold.svg';
@@ -54,7 +54,7 @@ export const REPOSITORY_MEDIA_LIBRARY: MediaAssetItem[] = [
   { id: 'vision', label: 'La Marque — Vision', group: 'maison', src: '/src/assets/brand/vision-craft.jpg', source: 'repository' },
   { id: 'histoire', label: 'La Marque — Histoire', group: 'maison', src: '/src/assets/brand/histoire-craft.jpg', source: 'repository' },
   { id: 'logo-official', label: 'Logo officiel ASTRANI', group: 'marque', src: '/assets/aistudio/Logo_fond_blanc_da1cbaa7.png', source: 'repository' },
-  { id: 'favicon-official', label: 'Favicon officiel ASTRANI', group: 'marque', src: '/assets/aistudio/fav_astrani-2_03283910.png', source: 'repository' },
+  { id: 'favicon-official', label: 'Favicon officiel ASTRANI', group: 'marque', src: '/favicon-astrani.png', source: 'repository' },
   { id: 'logo-footer', label: 'Emblème officiel footer', group: 'marque', src: '/src/assets/brand/logo-footer.png', source: 'repository' },
   { id: 'pack-stratege-lisse', label: 'Packshot — Le Stratège Cuir Lisse', group: 'collection', src: '/assets/aistudio/la-stratege-cuir-lisse-packshot-6a89b20032161_6e31be20.jpg', source: 'repository' },
   { id: 'pack-stratege-graine', label: 'Packshot — Le Stratège Cuir Grainé', group: 'collection', src: '/assets/aistudio/la-stratege-cuir-graine-packshot-6a89b33462ed3_f6f14386.jpg', source: 'repository' },

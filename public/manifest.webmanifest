@@ -8,14 +8,16 @@
   "theme_color": "#38251A",
   "icons": [
     {
-      "src": "/favicon-astrani-compressed.png?v=3",
-      "sizes": "512x512",
-      "type": "image/png"
+      "src": "/favicon-192.png?v=4",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/assets/aistudio/fav_astrani-2_03283910.png",
-      "sizes": "192x192",
-      "type": "image/png"
+      "src": "/favicon-astrani.png?v=4",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
