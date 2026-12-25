@@ -123,7 +123,7 @@ export function applyRouteSeo(params: {
 
   let title =
     locale === 'fr'
-      ? 'Maison ASTRANI | Souliers & Maroquinerie en Cuir'
+      ? 'Astrani | Souliers et maroquinerie ivoirien'
       : 'Maison ASTRANI | Handcrafted Footwear & Leather Goods';
   let description =
     locale === 'fr'

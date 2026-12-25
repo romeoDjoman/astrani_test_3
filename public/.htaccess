@@ -20,6 +20,11 @@
     <FilesMatch "\.(js|css|png|jpg|jpeg|webp|gif|svg|ico|woff2?)$">
         Header set Cache-Control "public, max-age=2592000, stale-while-revalidate=86400"
     </FilesMatch>
+
+    # Short cache on favicons & webmanifest so brand icon updates propagate quickly
+    <FilesMatch "(^favicon.*\.(ico|png)|^apple-touch-icon\.png|\.webmanifest)$">
+        Header set Cache-Control "public, max-age=3600, must-revalidate"
+    </FilesMatch>
 </IfModule>
 
 <IfModule mod_rewrite.c>
