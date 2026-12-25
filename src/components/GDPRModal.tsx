@@ -47,6 +47,7 @@ export function GDPRModal({
 
   return (
     <div
+      data-nosnippet
       className="animate-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#241913]/50 backdrop-blur-sm p-4"
       onClick={onClose}
       role="dialog"

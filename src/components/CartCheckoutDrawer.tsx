@@ -38,6 +38,13 @@ import {
 import { INITIAL_PROMO_CODES } from '../data/defaults';
 import { useAuth } from '../context/AuthContext';
 import { currencyForZone, getZoneIdForCountry } from '../utils/geo';
+import {
+  clearPendingPaymentMeta,
+  GUEST_ORDERS_STORAGE_KEY,
+  markGuestOrderPaid,
+  savePendingPaymentMeta,
+  sendOrderConfirmationEmailOnce,
+} from '../utils/paymentFlow';
 import { AuthFormPanel } from './AuthFormPanel';
 
 interface CartCheckoutDrawerProps {
@@ -55,6 +62,7 @@ interface CartCheckoutDrawerProps {
   onRemoveItem: (key: string) => void;
   onClearCart: () => void;
   onOrderCreated: (order: OrderRecord) => void;
+  onOrderUpdated?: (order: OrderRecord) => void;
   onOpenInvoice: (order: OrderRecord) => void;
   onOpenGDPR: () => void;
 }
@@ -111,6 +119,7 @@ export function CartCheckoutDrawer({
   onRemoveItem,
   onClearCart,
   onOrderCreated,
+  onOrderUpdated,
   onOpenInvoice,
   onOpenGDPR,
 }: CartCheckoutDrawerProps) {
@@ -421,32 +430,32 @@ export function CartCheckoutDrawer({
         return;
       }
 
-      // 2. Persist order (Firestore when signed in, localStorage for guest checkout)
+      // 2. Persist order draft with status "pending" so the hosted payment & webhook match a real reference
       let persisted: OrderRecord = draftOrder;
       if (user) {
         persisted = await createOrderInDb(draftOrder, user.uid);
       } else {
         try {
-          const raw = localStorage.getItem('astrani_guest_orders_v1');
+          const raw = localStorage.getItem(GUEST_ORDERS_STORAGE_KEY);
           const prev = raw ? (JSON.parse(raw) as OrderRecord[]) : [];
           const next = [draftOrder, ...(Array.isArray(prev) ? prev : [])].slice(0, 20);
-          localStorage.setItem('astrani_guest_orders_v1', JSON.stringify(next));
+          localStorage.setItem(GUEST_ORDERS_STORAGE_KEY, JSON.stringify(next));
         } catch {
           // Local storage unavailable; keep order in memory for this session
         }
       }
-      // Best-effort transactional confirmation email (runs only when RESEND_API_KEY is configured server-side)
-      void fetch('/api/notifications/order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerEmail: persisted.customerEmail,
-          customerName: persisted.customerName,
-          reference: persisted.reference,
-          totalLabel: formatPrice(persisted.totalEur, currency, locale, settings.currencyRates),
-          locale,
-        }),
-      }).catch(() => {});
+
+      // Save compact payment metadata so the post-payment redirect can verify and send the confirmation email once paid
+      savePendingPaymentMeta({
+        reference: persisted.reference,
+        transactionId: nextSession.transactionId,
+        provider: 'cinetpay',
+        customerEmail: persisted.customerEmail,
+        customerName: persisted.customerName,
+        totalLabel: formatPrice(persisted.totalEur, currency, locale, settings.currencyRates),
+        locale,
+        createdAt: persisted.createdAt,
+      });
 
       setCreatedOrder(persisted);
       onOrderCreated(persisted);
@@ -489,29 +498,28 @@ export function CartCheckoutDrawer({
           body: JSON.stringify({ transactionId: paymentSession.transactionId }),
         });
         const data = await res.json().catch(() => ({}));
-        if (data.paid) {
-          setCreatedOrder((prev) => {
-            if (!prev) return prev;
-            const updated: OrderRecord = { ...prev, status: 'paid' };
-            if (prev.userId === 'guest') {
-              try {
-                const raw = localStorage.getItem('astrani_guest_orders_v1');
-                const list = raw ? (JSON.parse(raw) as OrderRecord[]) : [];
-                if (Array.isArray(list)) {
-                  localStorage.setItem(
-                    'astrani_guest_orders_v1',
-                    JSON.stringify(list.map((o) => (o.reference === prev.reference ? updated : o)))
-                  );
-                }
-              } catch {
-                // ignore storage errors
-              }
-            }
-            return updated;
-          });
+        if (data.paid && createdOrder) {
+          const updated: OrderRecord = { ...createdOrder, status: 'paid' };
+          if (createdOrder.userId === 'guest') {
+            markGuestOrderPaid(createdOrder.reference);
+          }
+          clearPendingPaymentMeta(createdOrder.reference);
+          setCreatedOrder(updated);
+          onOrderUpdated?.(updated);
           onClearCart();
           setAppliedPromo(null);
           setPromoInput('');
+
+          // Send confirmation email only NOW that payment is verified server-to-server
+          void sendOrderConfirmationEmailOnce({
+            reference: updated.reference,
+            customerEmail: updated.customerEmail,
+            customerName: updated.customerName,
+            totalLabel: formatPrice(updated.totalEur, updated.currency, locale, settings.currencyRates),
+            locale,
+            paymentProvider: 'cinetpay',
+            transactionId: paymentSession.transactionId,
+          });
         }
         setPaymentSession((prev) =>
           prev
@@ -520,11 +528,11 @@ export function CartCheckoutDrawer({
                 verified: data.paid ? 'paid' : 'pending',
                 message: data.paid
                   ? locale === 'fr'
-                    ? 'Paiement CinetPay confirmé avec succès.'
-                    : 'CinetPay payment confirmed.'
+                    ? 'Paiement CinetPay confirmé avec succès. Votre facture PDF est prête.'
+                    : 'CinetPay payment confirmed. Your PDF invoice is ready.'
                   : locale === 'fr'
-                  ? 'Paiement mobile encore en attente de validation.'
-                  : 'Mobile payment still awaiting confirmation.',
+                  ? 'Paiement mobile encore en attente de validation sur CinetPay.'
+                  : 'Mobile payment still awaiting confirmation on CinetPay.',
               }
             : prev
         );
@@ -574,8 +582,8 @@ export function CartCheckoutDrawer({
                   ? 'Paiement confirmé'
                   : 'Payment confirmed'
                 : locale === 'fr'
-                ? 'Paiement en attente'
-                : 'Awaiting payment'}
+                ? 'Finalisation du paiement'
+                : 'Complete payment'}
             </h2>
           </div>
           <button
@@ -596,7 +604,7 @@ export function CartCheckoutDrawer({
                 ) : paymentSession?.notConfigured || paymentSession?.verified === 'error' ? (
                   <AlertCircle className="w-8 h-8 text-[#965A2B]" />
                 ) : (
-                  <CheckCircle2 className="w-8 h-8" />
+                  <Lock className="w-7 h-7" />
                 )}
               </div>
               <div className="space-y-1.5">
@@ -607,8 +615,8 @@ export function CartCheckoutDrawer({
                       : 'Payment confirmed'
                     : paymentSession?.url
                     ? locale === 'fr'
-                      ? 'Finalisez votre paiement'
-                      : 'Complete your payment'
+                      ? 'Référence réservée'
+                      : 'Order reference reserved'
                     : locale === 'fr'
                     ? 'Commande enregistrée'
                     : 'Order recorded'}
@@ -621,12 +629,12 @@ export function CartCheckoutDrawer({
                 </p>
               </div>
 
-              {paymentSession?.url && (
+              {paymentSession?.url && paymentSession.verified !== 'paid' && (
                 <div className="rounded-2xl bg-[#EFE8DC]/70 p-4 space-y-3 text-left">
                   <p className="text-[13px] text-[#38251A] leading-relaxed">
                     {locale === 'fr'
-                      ? `Ouvrez la page sécurisée CinetPay (${paymentSession.amountXof?.toLocaleString('fr-FR')} FCFA) dans un nouvel onglet pour saisir vos infos Mobile Money, puis cliquez sur « Vérifier mon paiement ».`
-                      : `Open the secure CinetPay page (${paymentSession.amountXof?.toLocaleString('en-GB')} XOF) in a new tab to pay with Mobile Money, then click “Verify my payment”.`}
+                      ? `Votre commande est réservée en attente de paiement. Cliquez ci-dessous pour ouvrir la page sécurisée CinetPay (${paymentSession.amountXof?.toLocaleString('fr-FR')} FCFA) et saisir votre numéro Mobile Money, puis revenez vérifier votre paiement.`
+                      : `Your order is reserved awaiting payment. Click below to open the secure CinetPay page (${paymentSession.amountXof?.toLocaleString('en-GB')} XOF) to enter your Mobile Money number, then verify your payment.`}
                   </p>
                   <div className="flex flex-col gap-2">
                     <a
@@ -688,7 +696,7 @@ export function CartCheckoutDrawer({
                     className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13.5px] font-medium hover:bg-[#965A2B] cursor-pointer"
                   >
                     <FileText className="w-4 h-4" />
-                    <span>{locale === 'fr' ? 'Voir / Imprimer la facture' : 'View / Print invoice'}</span>
+                    <span>{locale === 'fr' ? 'Voir / Télécharger la facture (PDF)' : 'View / Download invoice (PDF)'}</span>
                   </button>
                 )}
                 <button

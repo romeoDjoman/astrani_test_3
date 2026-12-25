@@ -1,6 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /gestion
+Disallow: /admin
+Disallow: /compte
 Disallow: /api/
 
 Sitemap: https://www.group-astrani.com/sitemap.xml

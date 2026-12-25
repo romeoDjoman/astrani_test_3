@@ -35,6 +35,13 @@ import {
 import { useAuth } from './context/AuthContext';
 import { DEFAULT_WHATSAPP_NUMBER, buildWhatsAppUrl } from './utils/format';
 import { currencyForCountry, inferClientCountry, localeForCountry } from './utils/geo';
+import {
+  clearPendingPaymentMeta,
+  findGuestOrder,
+  markGuestOrderPaid,
+  readPendingPaymentMeta,
+  sendOrderConfirmationEmailOnce,
+} from './utils/paymentFlow';
 import { applyRouteSeo, buildPathForRoute, parseLocationToRoute } from './utils/seo';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -192,6 +199,8 @@ export function App() {
   const [paymentBanner, setPaymentBanner] = useState<{
     kind: 'success' | 'pending' | 'cancelled' | 'error';
     message: string;
+    orderRef?: string;
+    invoiceOrder?: OrderRecord | null;
   } | null>(null);
 
   const refreshStorefrontFromDb = async () => {
@@ -314,43 +323,107 @@ export function App() {
     if (!paymentState) return;
     window.history.replaceState({}, '', window.location.pathname);
 
-    if (paymentState === 'cancelled') {
+    if (paymentState === 'cancelled' || paymentState === 'failed') {
       setPaymentBanner({
         kind: 'cancelled',
+        orderRef: ref || undefined,
         message:
           locale === 'fr'
-            ? `Paiement annulé${ref ? ` (${ref})` : ''}. Votre commande reste disponible dans votre espace client.`
-            : `Payment cancelled${ref ? ` (${ref})` : ''}. Your order remains in your account.`,
+            ? `Paiement annulé${ref ? ` (${ref})` : ''}. Votre panier est conservé et vous pouvez réessayer quand vous le souhaitez.`
+            : `Payment cancelled${ref ? ` (${ref})` : ''}. Your bag has been kept so you can try again anytime.`,
       });
       return;
     }
+
+    if (paymentState === 'pending') {
+      setPaymentBanner({
+        kind: 'pending',
+        orderRef: ref || undefined,
+        message:
+          locale === 'fr'
+            ? `Paiement en cours de validation${ref ? ` (${ref})` : ''}. Votre commande sera confirmée dès réception de la notification de paiement.`
+            : `Payment awaiting confirmation${ref ? ` (${ref})` : ''}. Your order will be confirmed once payment clears.`,
+      });
+      return;
+    }
+
+    const finalizeVerifiedPayment = (
+      verifiedRef: string | null,
+      providerName: 'stripe' | 'cinetpay',
+      txReference?: string
+    ) => {
+      const pendingMeta = readPendingPaymentMeta(verifiedRef);
+      const effectiveRef = verifiedRef || pendingMeta?.reference || null;
+      const guestUpdated = effectiveRef ? markGuestOrderPaid(effectiveRef) : null;
+      const guestFallback = !guestUpdated && effectiveRef ? findGuestOrder(effectiveRef) : null;
+      const resolvedOrder: OrderRecord | null =
+        guestUpdated || (guestFallback ? { ...guestFallback, status: 'paid' } : null);
+
+      setCart([]);
+      if (resolvedOrder) {
+        setOrders((prev) =>
+          prev.some((o) => o.reference === resolvedOrder.reference)
+            ? prev.map((o) => (o.reference === resolvedOrder.reference ? resolvedOrder : o))
+            : [resolvedOrder, ...prev]
+        );
+      } else if (effectiveRef) {
+        setOrders((prev) =>
+          prev.map((o) => (o.reference === effectiveRef ? { ...o, status: 'paid' } : o))
+        );
+      }
+
+      const emailToSend = pendingMeta?.customerEmail || resolvedOrder?.customerEmail;
+      const nameToSend = pendingMeta?.customerName || resolvedOrder?.customerName || '';
+      const totalToSend =
+        pendingMeta?.totalLabel ||
+        (resolvedOrder ? `${resolvedOrder.totalEur.toFixed(2)} EUR` : '');
+      const emailLocale = pendingMeta?.locale || locale;
+
+      if (effectiveRef && emailToSend) {
+        void sendOrderConfirmationEmailOnce({
+          reference: effectiveRef,
+          customerEmail: emailToSend,
+          customerName: nameToSend,
+          totalLabel: totalToSend,
+          locale: emailLocale,
+          paymentProvider: providerName,
+          transactionId: txReference,
+        });
+      }
+
+      clearPendingPaymentMeta(effectiveRef);
+      setPaymentBanner({
+        kind: 'success',
+        orderRef: effectiveRef || undefined,
+        invoiceOrder: resolvedOrder,
+        message:
+          locale === 'fr'
+            ? `Paiement ${providerName === 'stripe' ? 'Stripe' : 'mobile CinetPay'} confirmé${effectiveRef ? ` (${effectiveRef})` : ''}. Merci pour votre confiance.`
+            : `${providerName === 'stripe' ? 'Stripe' : 'CinetPay mobile'} payment confirmed${effectiveRef ? ` (${effectiveRef})` : ''}. Thank you.`,
+      });
+    };
 
     if (paymentState === 'success' && provider === 'stripe' && sessionId) {
       fetch(`/api/payments/stripe/verify-session?session_id=${encodeURIComponent(sessionId)}`)
         .then((r) => r.json())
         .then((data) => {
-          if (data.paid) setCart([]);
-          setPaymentBanner(
-            data.paid
-              ? {
-                  kind: 'success',
-                  message:
-                    locale === 'fr'
-                      ? `Paiement Stripe confirmé${data.orderRef ? ` (${data.orderRef})` : ''}. Merci pour votre confiance.`
-                      : `Stripe payment confirmed${data.orderRef ? ` (${data.orderRef})` : ''}. Thank you.`,
-                }
-              : {
-                  kind: 'pending',
-                  message:
-                    locale === 'fr'
-                      ? `Paiement Stripe en cours de confirmation${ref ? ` (${ref})` : ''}.`
-                      : `Stripe payment awaiting confirmation${ref ? ` (${ref})` : ''}.`,
-                }
-          );
+          if (data.paid) {
+            finalizeVerifiedPayment(data.orderRef || ref, 'stripe', sessionId);
+          } else {
+            setPaymentBanner({
+              kind: 'pending',
+              orderRef: data.orderRef || ref || undefined,
+              message:
+                locale === 'fr'
+                  ? `Paiement Stripe en cours de confirmation${ref ? ` (${ref})` : ''}.`
+                  : `Stripe payment awaiting confirmation${ref ? ` (${ref})` : ''}.`,
+            });
+          }
         })
         .catch(() =>
           setPaymentBanner({
             kind: 'error',
+            orderRef: ref || undefined,
             message:
               locale === 'fr'
                 ? 'Vérification Stripe momentanément indisponible.'
@@ -365,28 +438,23 @@ export function App() {
       })
         .then((r) => r.json())
         .then((data) => {
-          if (data.paid) setCart([]);
-          setPaymentBanner(
-            data.paid
-              ? {
-                  kind: 'success',
-                  message:
-                    locale === 'fr'
-                      ? `Paiement mobile CinetPay confirmé${ref ? ` (${ref})` : ''}. Merci pour votre confiance.`
-                      : `CinetPay mobile payment confirmed${ref ? ` (${ref})` : ''}. Thank you.`,
-                }
-              : {
-                  kind: 'pending',
-                  message:
-                    locale === 'fr'
-                      ? `Paiement mobile CinetPay en cours de validation${ref ? ` (${ref})` : ''}.`
-                      : `CinetPay mobile payment awaiting validation${ref ? ` (${ref})` : ''}.`,
-                }
-          );
+          if (data.paid) {
+            finalizeVerifiedPayment(ref, 'cinetpay', txId);
+          } else {
+            setPaymentBanner({
+              kind: 'pending',
+              orderRef: ref || undefined,
+              message:
+                locale === 'fr'
+                  ? `Paiement mobile CinetPay en cours de validation${ref ? ` (${ref})` : ''}.`
+                  : `CinetPay mobile payment awaiting validation${ref ? ` (${ref})` : ''}.`,
+            });
+          }
         })
         .catch(() =>
           setPaymentBanner({
             kind: 'error',
+            orderRef: ref || undefined,
             message:
               locale === 'fr'
                 ? 'Vérification CinetPay momentanément indisponible.'
@@ -728,7 +796,7 @@ export function App() {
 
       {paymentBanner && (
         <div
-          className={`w-full px-6 py-3 text-[13px] flex items-center justify-between gap-4 ${
+          className={`w-full px-6 py-3 text-[13px] flex flex-wrap items-center justify-between gap-3 ${
             paymentBanner.kind === 'success'
               ? 'bg-emerald-950 text-[#FAF6EE]'
               : paymentBanner.kind === 'error'
@@ -737,7 +805,40 @@ export function App() {
           }`}
           role="status"
         >
-          <span className="max-w-5xl mx-auto flex-1 text-center">{paymentBanner.message}</span>
+          <div className="max-w-5xl mx-auto flex-1 flex flex-wrap items-center justify-center gap-3 text-center">
+            <span>{paymentBanner.message}</span>
+            {paymentBanner.kind === 'success' && (
+              <div className="inline-flex items-center gap-2">
+                {(paymentBanner.invoiceOrder ||
+                  (paymentBanner.orderRef &&
+                    orders.find((o) => o.reference === paymentBanner.orderRef))) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const matched =
+                        paymentBanner.invoiceOrder ||
+                        orders.find((o) => o.reference === paymentBanner.orderRef);
+                      if (matched) {
+                        setInvoiceOrder(
+                          matched.status === 'pending' ? { ...matched, status: 'paid' } : matched
+                        );
+                      }
+                    }}
+                    className="px-3 py-1 rounded-full bg-[#FAF6EE] text-[#241913] text-[12px] font-medium hover:bg-[#EFE8DC] cursor-pointer"
+                  >
+                    {locale === 'fr' ? 'Ma facture (PDF)' : 'Invoice (PDF)'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('livraison')}
+                  className="px-3 py-1 rounded-full border border-[#FAF6EE]/35 text-[#FAF6EE] text-[12px] font-medium hover:bg-white/10 cursor-pointer"
+                >
+                  {locale === 'fr' ? 'Suivre ma commande' : 'Track order'}
+                </button>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setPaymentBanner(null)}
@@ -1369,6 +1470,13 @@ export function App() {
               locale,
             });
           }
+        }}
+        onOrderUpdated={(updated) => {
+          setOrders((prev) =>
+            prev.some((o) => o.reference === updated.reference)
+              ? prev.map((o) => (o.reference === updated.reference ? updated : o))
+              : [updated, ...prev]
+          );
         }}
         onOpenInvoice={setInvoiceOrder}
         onOpenGDPR={() => setGdprOpen(true)}

@@ -32,6 +32,7 @@ export function CookieBanner({
 
   return (
     <div
+      data-nosnippet
       role="region"
       aria-label={
         locale === 'fr'

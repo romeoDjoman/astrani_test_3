@@ -100,10 +100,20 @@ export function currencyForCountry(countryCode: string | null | undefined): Curr
   return 'USD';
 }
 
+export function isSearchBot(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /googlebot|google-inspectiontool|bingbot|yandex|duckduckbot|slurp|baiduspider|facebookexternalhit|twitterbot|linkedinbot|whatsapp|applebot/i.test(
+    ua
+  );
+}
+
 export function localeForCountry(
   countryCode: string | null | undefined,
   browserLang?: string | null
 ): Locale {
+  // Always serve canonical French to search crawlers so snippets never mix FR/EN
+  if (isSearchBot()) return 'fr';
   const code = (countryCode || '').trim().toUpperCase();
   if (code && FRANCOPHONE_COUNTRIES.has(code)) return 'fr';
   const lang = (browserLang || '').toLowerCase();

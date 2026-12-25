@@ -123,12 +123,13 @@ export function applyRouteSeo(params: {
 
   let title =
     locale === 'fr'
-      ? 'Astrani | Souliers et maroquineries ivoiriens'
-      : 'Astrani | Ivorian Footwear & Leather Goods';
+      ? 'Maison ASTRANI | Souliers & Maroquinerie en Cuir'
+      : 'Maison ASTRANI | Handcrafted Footwear & Leather Goods';
   let description =
     locale === 'fr'
-      ? "Maison ivoirienne de souliers, maroquinerie et accessoires haut de gamme pour homme et femme. Expédition internationale vers la France, l'Europe et l'Afrique francophone."
-      : 'Ivorian house of fine footwear, leather goods, and accessories for men and women. International shipping across France, Europe, and Francophone Africa.';
+      ? 'Découvrez Maison ASTRANI : mocassins, richelieus et maroquinerie cousus main entre Abidjan et Paris. Livraison internationale EUR & XOF.'
+      : 'Discover Maison ASTRANI: handcrafted loafers, oxfords, and leather goods designed between Abidjan and Paris. Worldwide shipping in EUR & XOF.';
+  let robots = 'index, follow';
   let image = DEFAULT_OG_IMAGE;
   let path = buildPathForRoute(route, {
     gender: genderFilter,
@@ -227,18 +228,39 @@ export function applyRouteSeo(params: {
         ? 'Expédition express internationale vers la Côte d’Ivoire, la France, l’Europe et l’Afrique de l’Ouest. Suivez votre commande.'
         : 'Express international shipping to Côte d’Ivoire, France, Europe, and West Africa. Track your order.';
   } else if (route === 'conseil') {
-    title = locale === 'fr' ? 'Contact & Conciergerie | Astrani' : 'Contact & Concierge | Astrani';
+    title = locale === 'fr' ? 'Contact & Conciergerie | Maison ASTRANI' : 'Contact & Concierge | Maison ASTRANI';
+    description =
+      locale === 'fr'
+        ? 'Contactez la conciergerie Maison ASTRANI pour un conseil pointure, une commande privée ou un suivi de livraison à Abidjan et Paris.'
+        : 'Reach Maison ASTRANI concierge for sizing advice, private orders, or delivery support between Abidjan and Paris.';
+  } else if (route === 'partenaires') {
+    title = locale === 'fr' ? 'Partenaires | Maison ASTRANI' : 'Partners | Maison ASTRANI';
+    description =
+      locale === 'fr'
+        ? 'Découvrez les partenaires de Maison ASTRANI : paiement sécurisé, cordonnerie et logistique internationale Abidjan × Paris.'
+        : 'Discover Maison ASTRANI partners for secure payments, leather care, and international shipping.';
+  } else if (route === 'promotions') {
+    title = locale === 'fr' ? 'Offres & Sélection | Maison ASTRANI' : 'Offers & Selection | Maison ASTRANI';
+    description =
+      locale === 'fr'
+        ? 'Consultez les offres exclusives et sélections du moment sur les souliers en cuir pleine fleur Maison ASTRANI.'
+        : 'Explore current exclusive offers on Maison ASTRANI full-grain leather footwear.';
   } else if (route === 'page' && activePage) {
-    title = `${activePage.title[locale]} | Astrani`;
+    title = `${activePage.title[locale]} | Maison ASTRANI`;
     description = (activePage.subtitle?.[locale] || description).slice(0, 160);
+  } else if (route === 'compte') {
+    title = locale === 'fr' ? 'Mon compte | Maison ASTRANI' : 'My account | Maison ASTRANI';
+    robots = 'noindex, nofollow';
   } else if (route === 'gestion') {
-    title = 'Back-Office | Astrani';
+    title = 'Back-Office | Maison ASTRANI';
     path = '/gestion';
+    robots = 'noindex, nofollow';
   }
 
   const canonicalUrl = `${SITE_ORIGIN}${path}`;
   document.title = title;
   setCanonical(canonicalUrl);
+  setMetaTag('meta[name="robots"]', { name: 'robots' }, robots);
   setMetaTag('meta[name="description"]', { name: 'description' }, description);
   setMetaTag('meta[property="og:title"]', { property: 'og:title' }, title);
   setMetaTag('meta[property="og:description"]', { property: 'og:description' }, description);

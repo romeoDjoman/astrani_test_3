@@ -1180,7 +1180,17 @@ async function createServer() {
     }
   });
 
-  // Direct download for compressed ASTRANI favicon (< 1 MB)
+  // Transactional confirmation email (idempotent per order reference; requires RESEND_API_KEY)
+  const sentOrderEmails = new Set<string>();
+  const MAX_SENT_ORDER_EMAILS = 2000;
+  const escapeEmailHtml = (value: string): string =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   app.post('/api/notifications/order', async (req: Request, res: Response) => {
     const resendKey = (process.env.RESEND_API_KEY || '').trim();
     const fromEmail = (process.env.RESEND_FROM_EMAIL || 'Maison ASTRANI <contact@group-astrani.com>').trim();
@@ -1194,23 +1204,98 @@ async function createServer() {
     const customerName = sanitizeText(body.customerName, 120);
     const orderRef = sanitizeText(body.reference, 40);
     const totalLabel = sanitizeText(body.totalLabel, 60);
+    const transactionId = sanitizeText(body.transactionId, 80);
     const locale = body.locale === 'en' ? 'en' : 'fr';
+    const paymentConfirmed = body.paymentConfirmed === true;
+    const rawProvider = String(body.paymentProvider || '').toLowerCase();
+    const providerLabel =
+      rawProvider === 'cinetpay'
+        ? 'CinetPay (Mobile Money)'
+        : rawProvider === 'stripe'
+        ? 'Stripe'
+        : '';
 
     if (!isValidEmail(to) || !isValidOrderRef(orderRef)) {
       res.status(400).json({ sent: false, error: 'Paramètres e-mail invalides.' });
       return;
     }
 
-    const safeName = customerName.replace(/[<>&"]/g, '');
-    const safeTotal = totalLabel.replace(/[<>&"]/g, '');
+    if (sentOrderEmails.has(orderRef)) {
+      res.status(200).json({ sent: false, reason: 'already_sent' });
+      return;
+    }
+
+    const safeName = escapeEmailHtml(customerName);
+    const safeRef = escapeEmailHtml(orderRef);
+    const safeTotal = escapeEmailHtml(totalLabel);
+    const safeProvider = escapeEmailHtml(providerLabel);
+    const safeTx = escapeEmailHtml(transactionId);
+
     const subject =
       locale === 'fr'
-        ? `Confirmation de commande ${orderRef} — Maison ASTRANI`
+        ? paymentConfirmed
+          ? `Paiement confirmé — Commande ${orderRef} — Maison ASTRANI`
+          : `Confirmation de commande ${orderRef} — Maison ASTRANI`
+        : paymentConfirmed
+        ? `Payment confirmed — Order ${orderRef} — Maison ASTRANI`
         : `Order confirmation ${orderRef} — Maison ASTRANI`;
+
+    const metaRowsFr = [
+      `<tr><td style="padding:6px 0;color:#63554A;">Référence</td><td style="padding:6px 0;text-align:right;font-family:monospace;font-weight:700;color:#38251A;">${safeRef}</td></tr>`,
+      safeTotal
+        ? `<tr><td style="padding:6px 0;color:#63554A;">Montant total</td><td style="padding:6px 0;text-align:right;font-weight:700;color:#38251A;">${safeTotal}</td></tr>`
+        : '',
+      safeProvider
+        ? `<tr><td style="padding:6px 0;color:#63554A;">Moyen de paiement</td><td style="padding:6px 0;text-align:right;color:#38251A;">${safeProvider}</td></tr>`
+        : '',
+      safeTx
+        ? `<tr><td style="padding:6px 0;color:#63554A;">Transaction</td><td style="padding:6px 0;text-align:right;font-family:monospace;font-size:12px;color:#38251A;">${safeTx}</td></tr>`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('');
+
+    const metaRowsEn = [
+      `<tr><td style="padding:6px 0;color:#63554A;">Reference</td><td style="padding:6px 0;text-align:right;font-family:monospace;font-weight:700;color:#38251A;">${safeRef}</td></tr>`,
+      safeTotal
+        ? `<tr><td style="padding:6px 0;color:#63554A;">Total amount</td><td style="padding:6px 0;text-align:right;font-weight:700;color:#38251A;">${safeTotal}</td></tr>`
+        : '',
+      safeProvider
+        ? `<tr><td style="padding:6px 0;color:#63554A;">Payment method</td><td style="padding:6px 0;text-align:right;color:#38251A;">${safeProvider}</td></tr>`
+        : '',
+      safeTx
+        ? `<tr><td style="padding:6px 0;color:#63554A;">Transaction</td><td style="padding:6px 0;text-align:right;font-family:monospace;font-size:12px;color:#38251A;">${safeTx}</td></tr>`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('');
+
     const html =
       locale === 'fr'
-        ? `<div style="font-family:Arial,sans-serif;color:#241913;max-width:600px;margin:0 auto;padding:24px;background:#FAF6EE;border-radius:16px;"><h1 style="font-size:22px;color:#38251A;">Merci pour votre commande ${safeName}</h1><p>Votre commande <strong>${orderRef}</strong> a bien été enregistrée.</p>${safeTotal ? `<p>Montant total : <strong>${safeTotal}</strong></p>` : ''}<p>Notre équipe Abidjan × Paris prépare votre pièce avec soin. Vous pouvez suivre votre commande sur <a href="https://www.group-astrani.com/livraison" style="color:#965A2B;">group-astrani.com/livraison</a>.</p><p style="font-size:12px;color:#63554A;margin-top:24px;">Maison ASTRANI · contact@group-astrani.com</p></div>`
-        : `<div style="font-family:Arial,sans-serif;color:#241913;max-width:600px;margin:0 auto;padding:24px;background:#FAF6EE;border-radius:16px;"><h1 style="font-size:22px;color:#38251A;">Thank you for your order ${safeName}</h1><p>Your order <strong>${orderRef}</strong> has been received.</p>${safeTotal ? `<p>Total: <strong>${safeTotal}</strong></p>` : ''}<p>Our Abidjan × Paris atelier is carefully preparing your piece. Track your order at <a href="https://www.group-astrani.com/livraison" style="color:#965A2B;">group-astrani.com/livraison</a>.</p><p style="font-size:12px;color:#63554A;margin-top:24px;">Maison ASTRANI · contact@group-astrani.com</p></div>`;
+        ? `<div style="font-family:Arial,sans-serif;color:#241913;max-width:600px;margin:0 auto;padding:28px;background:#FAF6EE;border-radius:16px;border:1px solid #E5DDD0;">
+            <p style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#965A2B;margin:0 0 8px;">Maison ASTRANI</p>
+            <h1 style="font-size:22px;color:#38251A;margin:0 0 12px;">${paymentConfirmed ? 'Paiement confirmé' : 'Merci pour votre commande'}${safeName ? `, ${safeName}` : ''}</h1>
+            <p style="font-size:14px;line-height:1.6;margin:0 0 18px;">${
+              paymentConfirmed
+                ? `Nous confirmons la bonne réception de votre paiement pour la commande <strong>${safeRef}</strong>. Notre atelier prépare désormais vos souliers avec le plus grand soin.`
+                : `Votre commande <strong>${safeRef}</strong> a bien été enregistrée.`
+            }</p>
+            <table style="width:100%;border-collapse:collapse;background:#FFFFFF;border-radius:12px;padding:12px 16px;margin-bottom:20px;font-size:13px;">${metaRowsFr}</table>
+            <p style="font-size:14px;line-height:1.6;margin:0 0 16px;">Vous pouvez suivre l’expédition de votre commande et retrouver votre facture PDF sur <a href="https://www.group-astrani.com/livraison" style="color:#965A2B;font-weight:600;">group-astrani.com/livraison</a>.</p>
+            <p style="font-size:12px;color:#63554A;margin:24px 0 0;border-top:1px solid #E5DDD0;padding-top:14px;">Maison ASTRANI · Abidjan × Paris · contact@group-astrani.com</p>
+          </div>`
+        : `<div style="font-family:Arial,sans-serif;color:#241913;max-width:600px;margin:0 auto;padding:28px;background:#FAF6EE;border-radius:16px;border:1px solid #E5DDD0;">
+            <p style="font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#965A2B;margin:0 0 8px;">Maison ASTRANI</p>
+            <h1 style="font-size:22px;color:#38251A;margin:0 0 12px;">${paymentConfirmed ? 'Payment confirmed' : 'Thank you for your order'}${safeName ? `, ${safeName}` : ''}</h1>
+            <p style="font-size:14px;line-height:1.6;margin:0 0 18px;">${
+              paymentConfirmed
+                ? `We confirm receipt of your payment for order <strong>${safeRef}</strong>. Our atelier is now carefully preparing your footwear.`
+                : `Your order <strong>${safeRef}</strong> has been received.`
+            }</p>
+            <table style="width:100%;border-collapse:collapse;background:#FFFFFF;border-radius:12px;padding:12px 16px;margin-bottom:20px;font-size:13px;">${metaRowsEn}</table>
+            <p style="font-size:14px;line-height:1.6;margin:0 0 16px;">You can track your shipment and access your PDF invoice at <a href="https://www.group-astrani.com/livraison" style="color:#965A2B;font-weight:600;">group-astrani.com/livraison</a>.</p>
+            <p style="font-size:12px;color:#63554A;margin:24px 0 0;border-top:1px solid #E5DDD0;padding-top:14px;">Maison ASTRANI · Abidjan × Paris · contact@group-astrani.com</p>
+          </div>`;
 
     try {
       const resp = await fetch('https://api.resend.com/emails', {
@@ -1225,6 +1310,11 @@ async function createServer() {
         res.status(502).json({ sent: false, error: 'Échec de l’envoi de l’e-mail.' });
         return;
       }
+      if (sentOrderEmails.size >= MAX_SENT_ORDER_EMAILS) {
+        const firstKey = sentOrderEmails.values().next().value;
+        if (firstKey) sentOrderEmails.delete(firstKey);
+      }
+      sentOrderEmails.add(orderRef);
       res.status(200).json({ sent: true });
     } catch {
       res.status(502).json({ sent: false, error: 'Service e-mail indisponible.' });
