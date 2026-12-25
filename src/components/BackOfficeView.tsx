@@ -1781,7 +1781,7 @@ export function BackOfficeView({
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                   />
                   <input
-                    placeholder="Code promo lié (ex. ASTRANI10)"
+                    placeholder="Code promo lié (optionnel)"
                     value={newCampaign.promoCode}
                     onChange={(e) => setNewCampaign({ ...newCampaign, promoCode: e.target.value })}
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono"
@@ -2226,7 +2226,7 @@ export function BackOfficeView({
                         </span>
                       </div>
                       <p className="text-[#63554A]">
-                        Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money) &amp; cartes bancaires internationales (Visa, Mastercard, 3D Secure).
+                        Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money). Paiement par carte temporairement désactivé.
                       </p>
                       <div className="rounded-2xl bg-[#FAF6EE] p-3.5 space-y-1 text-[12px] text-[#38251A]">
                         <p className="font-mono">CINETPAY_API_KEY</p>

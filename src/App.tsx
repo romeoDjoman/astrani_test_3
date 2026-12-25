@@ -161,7 +161,51 @@ export function App() {
     if (dbProducts.status === 'fulfilled' && dbProducts.value.length > 0) {
       const hasAstraniEcoCatalog = dbProducts.value.some((p) => p.id.startsWith('ast-'));
       if (hasAstraniEcoCatalog) {
-        setProducts(dbProducts.value);
+        const isLegacyPlaceholder = (url?: string | null) =>
+          !url || url.startsWith('/src/assets/brand/') || url.startsWith('/src/assets/images/');
+        const defaultsById = new Map(ENRICHED_INITIAL_PRODUCTS.map((p) => [p.id, p]));
+        const isPromoTag = (tag?: Product['tag']) =>
+          Boolean(tag && (/promo|-\s*\d+\s*%/i.test(tag.fr) || /promo|-\s*\d+\s*%/i.test(tag.en)));
+        const upgraded = dbProducts.value.map((p) => {
+          const def = defaultsById.get(p.id);
+          const cleanedTag = isPromoTag(p.tag) ? undefined : p.tag;
+          const base: Product = { ...p, salePriceEur: null, tag: cleanedTag };
+          if (!def?.image?.startsWith('/assets/aistudio/')) return base;
+          const upgradeImage = isLegacyPlaceholder(base.image);
+          const upgradeLifestyle =
+            Boolean(def.lifestyleImage?.startsWith('/assets/aistudio/')) &&
+            isLegacyPlaceholder(base.lifestyleImage);
+          const hasLegacyColorway =
+            Array.isArray(base.colorways) &&
+            base.colorways.some((cw) => isLegacyPlaceholder(cw.image));
+          const hasDefaultAistudioColorway = Boolean(
+            def.colorways?.some((cw) => cw.image?.startsWith('/assets/aistudio/'))
+          );
+          if (
+            !upgradeImage &&
+            !upgradeLifestyle &&
+            !(hasLegacyColorway && hasDefaultAistudioColorway)
+          ) {
+            return base;
+          }
+          return {
+            ...base,
+            image: upgradeImage ? def.image : base.image,
+            lifestyleImage: upgradeLifestyle ? def.lifestyleImage : base.lifestyleImage,
+            colorways:
+              hasLegacyColorway && hasDefaultAistudioColorway ? def.colorways : base.colorways,
+          };
+        });
+        const isPartialCatalog =
+          upgraded.length < Math.floor(ENRICHED_INITIAL_PRODUCTS.length * 0.7);
+        if (isPartialCatalog) {
+          const byId = new Map<string, Product>();
+          for (const def of ENRICHED_INITIAL_PRODUCTS) byId.set(def.id, def);
+          for (const p of upgraded) byId.set(p.id, p);
+          setProducts(Array.from(byId.values()));
+        } else {
+          setProducts(upgraded);
+        }
       }
     }
     if (dbSettings.status === 'fulfilled' && dbSettings.value) {
@@ -172,8 +216,8 @@ export function App() {
               ...partner,
               name: 'CinetPay',
               role: {
-                fr: 'Mobile Money (Wave, Orange, MTN, Moov) & cartes bancaires Visa / Mastercard (3D Secure)',
-                en: 'Mobile Money (Wave, Orange, MTN, Moov) & Visa / Mastercard bank cards (3D Secure)',
+                fr: 'Mobile Money (Wave, Orange, MTN, Moov)',
+                en: 'Mobile Money (Wave, Orange, MTN, Moov)',
               },
               location: 'Abidjan · International',
             }
@@ -201,7 +245,11 @@ export function App() {
       }));
     }
     if (dbPromos.status === 'fulfilled' && dbPromos.value.length > 0) {
-      setPromotions(dbPromos.value);
+      setPromotions(
+        dbPromos.value.filter(
+          (c) => c.id !== 'promo-mocassins-20' && c.id !== 'bienvenue-astrani'
+        )
+      );
     }
     if (dbPages.status === 'fulfilled' && dbPages.value.length > 0) {
       const bySlug = new Map<string, CmsPage>();

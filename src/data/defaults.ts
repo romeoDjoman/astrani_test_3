@@ -56,9 +56,20 @@ export const REPOSITORY_MEDIA_LIBRARY: MediaAssetItem[] = [
   { id: 'logo-official', label: 'Logo officiel ASTRANI', group: 'marque', src: '/assets/aistudio/Logo_fond_blanc_da1cbaa7.png', source: 'repository' },
   { id: 'favicon-official', label: 'Favicon officiel ASTRANI', group: 'marque', src: '/assets/aistudio/fav_astrani-2_03283910.png', source: 'repository' },
   { id: 'logo-footer', label: 'Emblème officiel footer', group: 'marque', src: '/src/assets/brand/logo-footer.png', source: 'repository' },
-  { id: 'studio-loafer', label: 'Studio — Mocassin homme', group: 'studio', src: '/src/assets/images/men_loafer_mocassin_1798111238607.jpg', source: 'studio' },
-  { id: 'studio-oxford', label: 'Studio — Richelieu homme', group: 'studio', src: '/src/assets/images/men_richelieu_oxford_1798111239149.jpg', source: 'studio' },
-  { id: 'studio-pump', label: 'Studio — Ballerines & Femme', group: 'studio', src: '/src/assets/images/women_pump_escarpin_1798111240135.jpg', source: 'studio' },
+  { id: 'pack-stratege-lisse', label: 'Packshot — Le Stratège Cuir Lisse', group: 'collection', src: '/assets/aistudio/la-stratege-cuir-lisse-packshot-6a89b20032161_6e31be20.jpg', source: 'repository' },
+  { id: 'pack-stratege-graine', label: 'Packshot — Le Stratège Cuir Grainé', group: 'collection', src: '/assets/aistudio/la-stratege-cuir-graine-packshot-6a89b33462ed3_f6f14386.jpg', source: 'repository' },
+  { id: 'pack-gracieuse-sb', label: 'Packshot — La Gracieuse Sans Boucle', group: 'collection', src: '/assets/aistudio/la-gracieuse-sans-boucle-packshot-6aea27e866614_489846b5.jpg', source: 'repository' },
+  { id: 'pack-gracieuse-ab', label: 'Packshot — La Gracieuse à Boucle', group: 'collection', src: '/assets/aistudio/la-gracieuse-avec-boucle-packshot-6aea2a78c94a8_709dc0c8.jpg', source: 'repository' },
+  { id: 'pack-prestigieuse', label: 'Packshot — La Prestigieuse Cuir Glacé', group: 'collection', src: '/assets/aistudio/la-prestigieuse-cuir-glace-packshot-6aea29ac01e32_1c591a2d.jpg', source: 'repository' },
+  { id: 'pack-passionnee', label: 'Packshot — La Passionnée', group: 'collection', src: '/assets/aistudio/la-passionnee-packshot-6aea2ea69c395_8795dd93.jpg', source: 'repository' },
+  { id: 'pack-intemporel-deg', label: 'Packshot — Intemporel Semelle Dégradée', group: 'collection', src: '/assets/aistudio/intemporel-semelle-degradee-packshot-6aea49f2c7a7f_139280ec.jpg', source: 'repository' },
+  { id: 'pack-intemporel-unie', label: 'Packshot — Intemporel Semelle Unie', group: 'collection', src: '/assets/aistudio/intemporel-semelle-unie-packshot-6aea323764532_fc7dffb9.jpg', source: 'repository' },
+  { id: 'pack-objectif', label: 'Packshot — Objectif Chelsea Boot', group: 'collection', src: '/assets/aistudio/objectif-cuir-lisse-packshot-6a89b785d6287_39eb4340.jpg', source: 'repository' },
+  { id: 'pack-orateur', label: 'Packshot — L’Orateur', group: 'collection', src: '/assets/aistudio/orateur-galerie-6afe1f7686f77_6a118f50.jpg', source: 'repository' },
+  { id: 'pack-audacieux', label: 'Packshot — L’Audacieux', group: 'collection', src: '/assets/aistudio/audacieux-packshot-6aea668df3110_84e3c2bd.jpg', source: 'repository' },
+  { id: 'pack-stratege-boucle', label: 'Packshot — La Stratège à Boucle', group: 'collection', src: '/assets/aistudio/stratege-a-boucle-packshot-6afe11cde95a6_dbe5e4e8.jpg', source: 'repository' },
+  { id: 'pack-ballerines', label: 'Packshot — Ballerines Double Boucle', group: 'collection', src: '/assets/aistudio/ballerines-2-boucles-packshot-6afe1330ef353_654d9eae.jpg', source: 'repository' },
+  { id: 'pack-richelieu-formel', label: 'Packshot — Richelieu Le Formel', group: 'collection', src: '/assets/aistudio/richelieu-le-formel-packshot-6afe17dbe470d_abff0020.jpg', source: 'repository' },
 ];
 
 export const ENRICHED_INITIAL_PRODUCTS: Product[] = INITIAL_PRODUCTS.map((p) => ({
@@ -130,14 +141,11 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     { fr: 'ARTISANAT AFRICAIN', en: 'AFRICAN CRAFTSMANSHIP' },
   ],
   flashPromo: {
-    isActive: true,
-    badge: { fr: 'EXCLUSIVITÉ', en: 'EXCLUSIVE OFFER' },
-    title: {
-      fr: '-20% sur la collection Mocassins',
-      en: '-20% on the Moccasin Collection',
-    },
-    ctaLabel: { fr: 'DÉCOUVRIR', en: 'DISCOVER' },
-    promoCode: 'MOCASSINS20',
+    isActive: false,
+    badge: { fr: '', en: '' },
+    title: { fr: '', en: '' },
+    ctaLabel: { fr: '', en: '' },
+    promoCode: '',
   },
   reassuranceItems: [
     {
@@ -188,8 +196,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
       id: 'p-3',
       name: 'CinetPay',
       role: {
-        fr: 'Mobile Money (Wave, Orange, MTN, Moov) & cartes bancaires Visa / Mastercard (3D Secure)',
-        en: 'Mobile Money (Wave, Orange, MTN, Moov) & Visa / Mastercard bank cards (3D Secure)',
+        fr: 'Mobile Money (Wave, Orange, MTN, Moov)',
+        en: 'Mobile Money (Wave, Orange, MTN, Moov)',
       },
       location: 'Abidjan · International',
     },
@@ -252,75 +260,38 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
 
 export const INITIAL_PROMO_CODES: PromoCode[] = [
   {
-    id: 'MOCASSINS20',
-    code: 'MOCASSINS20',
-    description: 'Exclusivité — -20 % sur la collection Mocassins',
+    id: 'ALUMNISABC1',
+    code: 'ALUMNISABC1',
+    description: 'ASTRANI ABC — -15 % Alumni',
+    type: 'percentage',
+    value: 15,
+    minCartEur: 0,
+    expiryDate: '2027-04-30',
+    isActive: true,
+  },
+  {
+    id: 'ACTIFSABC1',
+    code: 'ACTIFSABC1',
+    description: 'ABC — -20 % Membres actifs',
     type: 'percentage',
     value: 20,
-    minCartEur: 120,
-    expiryDate: '2027-12-31',
+    minCartEur: 0,
+    expiryDate: '2027-04-30',
     isActive: true,
   },
   {
-    id: 'ASTRANI10',
-    code: 'ASTRANI10',
-    description: 'Privilège Client — -10 % sur votre première commande',
+    id: 'ADHERENTSABC1',
+    code: 'ADHERENTSABC1',
+    description: 'ABC ASTRANI — -20 % Adhérents',
     type: 'percentage',
-    value: 10,
-    minCartEur: 100,
-    expiryDate: '2027-12-31',
-    isActive: true,
-  },
-  {
-    id: 'PARIS30',
-    code: 'PARIS30',
-    description: '30 € offerts dès 350 € d’achats',
-    type: 'fixed',
-    value: 30,
-    minCartEur: 350,
-    expiryDate: '2027-06-30',
+    value: 20,
+    minCartEur: 0,
+    expiryDate: '2027-04-30',
     isActive: true,
   },
 ];
 
-export const INITIAL_PROMOTIONS: PromotionCampaign[] = [
-  {
-    id: 'promo-mocassins-20',
-    slug: 'collection-mocassins-20',
-    title: {
-      fr: '-20 % sur la collection Mocassins',
-      en: '-20% on the Moccasin Collection',
-    },
-    description: {
-      fr: 'Offre exclusive sur une sélection de nos mocassins emblématiques façonnés à la main en Côte d’Ivoire — Le Stratège, La Gracieuse, La Prestigieuse, Intemporel et L’Audacieux.',
-      en: "Exclusive offer on a selection of our iconic loafers handcrafted in Côte d'Ivoire — The Strategist, The Graceful, The Prestigious, Timeless and The Audacious.",
-    },
-    badge: { fr: 'EXCLUSIVITÉ', en: 'EXCLUSIVE OFFER' },
-    promoCode: 'MOCASSINS20',
-    imageUrl: BRAND_HERO_134A0573,
-    startDate: '2026-01-01',
-    endDate: '2027-12-31',
-    isActive: true,
-  },
-  {
-    id: 'bienvenue-astrani',
-    slug: 'bienvenue-astrani',
-    title: {
-      fr: 'Privilège Client — Recevez -10 %',
-      en: 'Client Privilege — Receive 10% Off',
-    },
-    description: {
-      fr: 'Inscrivez-vous à notre lettre de la Maison pour bénéficier de -10 % sur votre première commande avec le code ASTRANI10.',
-      en: 'Join our House newsletter to receive 10% off your first order with code ASTRANI10.',
-    },
-    badge: { fr: 'Code ASTRANI10', en: 'Code ASTRANI10' },
-    promoCode: 'ASTRANI10',
-    imageUrl: BRAND_HERO_SAVOIR_FAIRE,
-    startDate: '2026-01-01',
-    endDate: '2027-12-31',
-    isActive: true,
-  },
-];
+export const INITIAL_PROMOTIONS: PromotionCampaign[] = [];
 
 export const INITIAL_CMS_PAGES: CmsPage[] = [
   {

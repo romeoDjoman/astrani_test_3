@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  CreditCard,
   ExternalLink,
   FileText,
   Lock,
@@ -60,7 +59,7 @@ interface CartCheckoutDrawerProps {
   onOpenGDPR: () => void;
 }
 
-type PaymentRailId = 'cinetpay_card' | 'cinetpay_mobile';
+type PaymentRailId = 'cinetpay_mobile';
 
 interface PaymentGatewayStatus {
   stripeConfigured: boolean;
@@ -94,19 +93,6 @@ const PAYMENT_OPTIONS: {
       en: 'Côte d’Ivoire & WAEMU (XOF)',
     },
     methods: 'Wave · Orange Money · MTN MoMo · Moov Money',
-  },
-  {
-    id: 'cinetpay_card',
-    rail: 'CinetPay',
-    title: {
-      fr: 'Carte bancaire — Visa / Mastercard',
-      en: 'Bank card — Visa / Mastercard',
-    },
-    subtitle: {
-      fr: 'Paiement international sécurisé 3D Secure via CinetPay (débité en FCFA / XOF)',
-      en: 'Secure international 3D Secure payment via CinetPay (charged in XOF)',
-    },
-    methods: 'Visa · Mastercard · 3D Secure',
   },
 ];
 
@@ -197,11 +183,7 @@ export function CartCheckoutDrawer({
       const nextZoneId = getZoneIdForCountry(detectedCountryCode, shippingZones);
       setZoneId(nextZoneId);
       setCountryCode(detectedCountryCode.toUpperCase());
-      const nextPay: PaymentRailId =
-        nextZoneId === 'ci' || nextZoneId === 'west_africa'
-          ? 'cinetpay_mobile'
-          : 'cinetpay_card';
-      setPaymentId(nextPay);
+      setPaymentId('cinetpay_mobile');
       setZoneInitialized(true);
     }
   }, [detectedCountryCode, shippingZones, zoneInitialized]);
@@ -348,10 +330,7 @@ export function CartCheckoutDrawer({
           }
         : shippingAddr;
 
-      const paymentMethodLabel =
-        selectedPay.id === 'cinetpay_mobile'
-          ? `CinetPay — ${mobileOperator}`
-          : 'CinetPay — Carte bancaire (Visa / Mastercard)';
+      const paymentMethodLabel = `CinetPay — ${mobileOperator}`;
 
       const orderItems = lines.map((l) => ({
         sku: l.product.sku,
@@ -391,7 +370,7 @@ export function CartCheckoutDrawer({
         items: orderItems,
       };
 
-      // 1. Initialize secure server-side CinetPay session (Mobile Money & Visa/Mastercard)
+      // 1. Initialize secure server-side CinetPay session (Mobile Money)
       let nextSession: typeof paymentSession = null;
       const res = await fetch('/api/payments/cinetpay/init', {
         method: 'POST',
@@ -405,7 +384,7 @@ export function CartCheckoutDrawer({
           city: city.trim(),
           countryCode,
           locale,
-          channel: selectedPay.id === 'cinetpay_card' ? 'CREDIT_CARD' : 'MOBILE_MONEY',
+          channel: 'MOBILE_MONEY',
           items: orderItems,
           discountEur,
           shippingEur,
@@ -621,11 +600,7 @@ export function CartCheckoutDrawer({
               {paymentSession?.url && (
                 <div className="rounded-2xl bg-[#EFE8DC]/70 p-4 space-y-3 text-left">
                   <p className="text-[13px] text-[#38251A] leading-relaxed">
-                    {paymentSession.method === 'cinetpay_card'
-                      ? locale === 'fr'
-                        ? `Ouvrez la page sécurisée CinetPay (${paymentSession.amountXof?.toLocaleString('fr-FR')} FCFA) dans un nouvel onglet pour régler par carte Visa / Mastercard (3D Secure), puis cliquez sur « Vérifier mon paiement ».`
-                        : `Open the secure CinetPay page (${paymentSession.amountXof?.toLocaleString('en-GB')} XOF) in a new tab to pay by Visa / Mastercard (3D Secure), then click “Verify my payment”.`
-                      : locale === 'fr'
+                    {locale === 'fr'
                       ? `Ouvrez la page sécurisée CinetPay (${paymentSession.amountXof?.toLocaleString('fr-FR')} FCFA) dans un nouvel onglet pour saisir vos infos Mobile Money, puis cliquez sur « Vérifier mon paiement ».`
                       : `Open the secure CinetPay page (${paymentSession.amountXof?.toLocaleString('en-GB')} XOF) in a new tab to pay with Mobile Money, then click “Verify my payment”.`}
                   </p>
@@ -638,13 +613,7 @@ export function CartCheckoutDrawer({
                     >
                       <Lock className="w-4 h-4" />
                       <span>
-                        {paymentSession.method === 'cinetpay_card'
-                          ? locale === 'fr'
-                            ? 'Payer par carte via CinetPay'
-                            : 'Pay by card via CinetPay'
-                          : locale === 'fr'
-                          ? 'Payer via CinetPay'
-                          : 'Pay with CinetPay'}
+                        {locale === 'fr' ? 'Payer via CinetPay' : 'Pay with CinetPay'}
                       </span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
@@ -789,7 +758,7 @@ export function CartCheckoutDrawer({
                         type="text"
                         value={promoInput}
                         onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                        placeholder="ASTRANI10"
+                        placeholder={locale === 'fr' ? 'Entrer un code' : 'Enter code'}
                         className="flex-1 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 text-[13px] font-mono uppercase focus:outline-none focus:border-[#965A2B]"
                       />
                       <button
@@ -868,11 +837,7 @@ export function CartCheckoutDrawer({
                       if (z && z.codes[0]) setCountryCode(z.codes[0]);
                       const nextCurrency = currencyForZone(next, firstCode);
                       onCurrencyChange?.(nextCurrency);
-                      setPaymentId(
-                        next === 'ci' || next === 'west_africa'
-                          ? 'cinetpay_mobile'
-                          : 'cinetpay_card'
-                      );
+                      setPaymentId('cinetpay_mobile');
                     }}
                     className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3.5 py-2.5 text-[13px]"
                   >
@@ -1005,11 +970,7 @@ export function CartCheckoutDrawer({
                           <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex items-center justify-between gap-2">
                               <span className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#38251A]">
-                                {opt.id === 'cinetpay_card' ? (
-                                  <CreditCard className="w-4 h-4 text-[#965A2B]" />
-                                ) : (
-                                  <Smartphone className="w-4 h-4 text-[#965A2B]" />
-                                )}
+                                <Smartphone className="w-4 h-4 text-[#965A2B]" />
                                 {opt.title[locale]}
                               </span>
                               {gatewayStatus && !configured && (
@@ -1048,20 +1009,6 @@ export function CartCheckoutDrawer({
                               {locale === 'fr'
                                 ? 'Vous saisirez vos informations de paiement Mobile Money sur la page sécurisée CinetPay à l’étape suivante.'
                                 : 'You will enter your Mobile Money payment details on the secure CinetPay page in the next step.'}
-                            </p>
-                          </div>
-                        )}
-
-                        {opt.id === 'cinetpay_card' && active && (
-                          <div className="px-4 pb-3.5 pt-1 pl-11">
-                            <p className="text-[11.5px] text-[#63554A] leading-relaxed">
-                              {locale === 'fr'
-                                ? `Choisissez « Carte bancaire » (Visa / Mastercard) sur la page sécurisée CinetPay. Le montant est converti automatiquement en FCFA (${(
-                                    Math.max(100, Math.round((totalEur * 655.957) / 5) * 5)
-                                  ).toLocaleString('fr-FR')} FCFA) et débité dans la devise de votre carte par votre banque.`
-                                : `Select “Bank card” (Visa / Mastercard) on the secure CinetPay page. The amount is automatically converted to XOF (${(
-                                    Math.max(100, Math.round((totalEur * 655.957) / 5) * 5)
-                                  ).toLocaleString('en-GB')} XOF) and billed in your card currency by your bank.`}
                             </p>
                           </div>
                         )}

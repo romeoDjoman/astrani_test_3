@@ -64,9 +64,8 @@ export async function fetchProductsFromDb(): Promise<Product[]> {
   }
 }
 
-export async function upsertProductInDb(product: Product): Promise<void> {
-  const id = safeId(product.id || slugify(product.name.fr));
-  const payload = stripUndefined({
+function toProductPayload(product: Product) {
+  return stripUndefined({
     sku: product.sku.toUpperCase().slice(0, 64),
     slug: (product.slug || slugify(product.name.fr)).slice(0, 128),
     collection: product.collection.slice(0, 80),
@@ -97,6 +96,11 @@ export async function upsertProductInDb(product: Product): Promise<void> {
     whatsappLink: product.whatsappLink ? product.whatsappLink.slice(0, 500) : null,
     updatedAt: serverTimestamp(),
   });
+}
+
+export async function upsertProductInDb(product: Product): Promise<void> {
+  const id = safeId(product.id || slugify(product.name.fr));
+  const payload = toProductPayload(product);
   try {
     await setDoc(doc(db, 'products', id), payload);
   } catch (error) {
@@ -734,20 +738,13 @@ export async function seedDefaultsToFirestore(): Promise<void> {
   const batch = writeBatch(db);
   for (const p of ENRICHED_INITIAL_PRODUCTS) {
     const id = safeId(p.id);
-    batch.set(
-      doc(db, 'products', id),
-      stripUndefined({
-        ...p,
-        salePriceEur: p.salePriceEur ?? null,
-        image: p.image ?? null,
-        imagePosition: p.imagePosition ?? null,
-        lifestyleImage: p.lifestyleImage ?? null,
-        whatsappLink: p.whatsappLink ?? null,
-        updatedAt: serverTimestamp(),
-      })
-    );
+    batch.set(doc(db, 'products', id), toProductPayload(p));
   }
-  await batch.commit();
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products');
+  }
 
   for (const pc of INITIAL_PROMO_CODES) {
     await savePromoCodeToDb(pc);
