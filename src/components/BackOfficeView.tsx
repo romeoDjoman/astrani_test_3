@@ -54,6 +54,7 @@ import {
   saveSiteSettingsToDb,
   seedDefaultsToFirestore,
   setReviewApprovalInDb,
+  syncCatalogPricesToFirestore,
   updateContactStatusInDb,
   updateOrderReturnInDb,
   adjustStockForOrderInDb,
@@ -195,6 +196,7 @@ export function BackOfficeView({
   const [draftSettings, setDraftSettings] = useState<SiteSettings>(settings);
   const [loadingData, setLoadingData] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [syncingPrices, setSyncingPrices] = useState(false);
   const [catalogFilter, setCatalogFilter] = useState<'all' | Product['gender']>('all');
   const [mediaGroup, setMediaGroup] = useState<'all' | MediaAssetItem['group']>('all');
   const [newMedia, setNewMedia] = useState<{ label: string; group: CustomMediaItem['group']; src: string }>({
@@ -379,6 +381,24 @@ export function BackOfficeView({
       fail(err);
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleSyncCatalogPrices = async () => {
+    setSyncingPrices(true);
+    try {
+      const count = await syncCatalogPricesToFirestore();
+      await onRefreshStorefront();
+      await loadAdminData();
+      notify(
+        count > 0
+          ? `${count} prix produits mis à jour dans Firestore (sans modifier vos textes, stocks ni paramètres).`
+          : 'Aucun produit correspondant trouvé dans Firestore. Utilisez « Initialiser la base Firestore » si la base est vide.'
+      );
+    } catch (err) {
+      fail(err);
+    } finally {
+      setSyncingPrices(false);
     }
   };
 
@@ -942,6 +962,17 @@ export function BackOfficeView({
                     >
                       <Download className="w-4 h-4" />
                       <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSyncCatalogPrices}
+                      disabled={syncingPrices}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#965A2B] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#38251A] disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      <Database className="w-4 h-4" />
+                      <span>
+                        {syncingPrices ? 'Mise à jour…' : 'Appliquer les prix réels'}
+                      </span>
                     </button>
                     <button
                       type="button"

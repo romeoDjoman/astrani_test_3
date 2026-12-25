@@ -831,6 +831,45 @@ export async function seedDefaultsToFirestore(): Promise<void> {
   await saveSiteSettingsToDb(DEFAULT_SITE_SETTINGS);
 }
 
+/**
+ * Updates only priceEur, salePriceEur, and updatedAt for existing catalog products
+ * matching ENRICHED_INITIAL_PRODUCTS (by doc ID or SKU), preserving stock, images,
+ * descriptions, CMS pages, and site settings.
+ */
+export async function syncCatalogPricesToFirestore(): Promise<number> {
+  try {
+    const snap = await getDocs(query(collection(db, 'products'), limit(80)));
+    const priceById = new Map<string, number>();
+    const priceBySku = new Map<string, number>();
+    for (const p of ENRICHED_INITIAL_PRODUCTS) {
+      priceById.set(safeId(p.id), Math.max(1, Number(p.priceEur) || 1));
+      priceBySku.set(p.sku.toUpperCase(), Math.max(1, Number(p.priceEur) || 1));
+    }
+
+    const batch = writeBatch(db);
+    let updatedCount = 0;
+    for (const d of snap.docs) {
+      const data = d.data() as { sku?: string };
+      const targetPrice =
+        priceById.get(d.id) ?? (data.sku ? priceBySku.get(data.sku.toUpperCase()) : undefined);
+      if (targetPrice === undefined) continue;
+      batch.update(doc(db, 'products', d.id), {
+        priceEur: targetPrice,
+        salePriceEur: null,
+        updatedAt: serverTimestamp(),
+      });
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) {
+      await batch.commit();
+    }
+    return updatedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products');
+  }
+}
+
 /* ---------- ADMIN: USERS & ADMINS ---------- */
 export async function fetchAllUsersForAdmin(): Promise<UserProfile[]> {
   try {

@@ -579,28 +579,28 @@ export const INITIAL_CMS_PAGES: CmsPage[] = [
     },
     sections: [
       {
-        heading: { fr: '1. Éditeur du site', en: '1. Website Publisher' },
+        heading: { fr: 'Éditeur du site', en: 'Website Publisher' },
         body: {
           fr: "Le site internet group-astrani.com est édité par la société ASTRANI, Société à Responsabilité Limitée (SARL) au capital social de 5 000 000 F CFA.\n\n• Dénomination sociale : ASTRANI\n• Forme juridique : SARL\n• Capital social : 5 000 000 F CFA\n• N° RCCM : CI-ABJ-03-2024-B12-00479 (Tribunal de Commerce d'Abidjan)\n• Siège social : Abidjan, Commune de Yopougon Niangon Lokoa, Lot 1003, Ilot 116, Section LP, Titre Foncier 21161, 21 BP 1831 Abidjan 21, Côte d'Ivoire\n• Activité : Création, confection et commercialisation de souliers, mocassins et accessoires d'exception\n• Email : contact@group-astrani.com\n• Téléphone & WhatsApp : +225 07 78 09 87 10",
           en: "The website group-astrani.com is published by ASTRANI SARL, a limited liability company with a share capital of 5,000,000 F CFA.\n\n• Legal name: ASTRANI\n• Legal form: SARL\n• Share capital: 5,000,000 F CFA\n• RCCM Registration: CI-ABJ-03-2024-B12-00479 (Abidjan Commercial Court)\n• Head Office: Abidjan, Yopougon Niangon Lokoa, Lot 1003, Ilot 116, Section LP, Land Title 21161, 21 BP 1831 Abidjan 21, Côte d'Ivoire\n• Activity: Design, manufacturing and sale of exceptional loafers, footwear and accessories\n• Email: contact@group-astrani.com\n• Phone & WhatsApp: +225 07 78 09 87 10",
         },
       },
       {
-        heading: { fr: '2. Direction de la publication', en: '2. Publishing Director' },
+        heading: { fr: 'Direction de la publication', en: 'Publishing Director' },
         body: {
           fr: "Directeur de la publication : M. KOUAKOU Kouassi Simon, en sa qualité de Gérant d'ASTRANI SARL.",
           en: 'Publishing Director: Mr. KOUAKOU Kouassi Simon, Managing Director of ASTRANI SARL.',
         },
       },
       {
-        heading: { fr: '3. Propriété intellectuelle', en: '3. Intellectual property' },
+        heading: { fr: 'Propriété intellectuelle', en: 'Intellectual property' },
         body: {
           fr: "L'intégralité du site group-astrani.com (structure, charte graphique, textes, logos, photographies, vidéos, identité visuelle et modèles de souliers) constitue une œuvre de l'esprit protégée par les législations relatives à la propriété intellectuelle et aux droits d'auteur. Toute reproduction ou exploitation sans l'accord préalable écrit d'ASTRANI SARL est strictement interdite.",
           en: 'All content on this site (structure, graphic design, texts, logos, photographs, videos, visual identity and shoe designs) is protected by intellectual property and copyright laws. Any reproduction or exploitation without prior written consent from ASTRANI SARL is strictly prohibited.',
         },
       },
       {
-        heading: { fr: '4. Droit applicable', en: '4. Applicable Law' },
+        heading: { fr: 'Droit applicable', en: 'Applicable Law' },
         body: {
           fr: "Le présent site et ses mentions légales sont régis par le droit en vigueur en République de Côte d'Ivoire et les dispositions de l'OHADA. Tout litige relève de la compétence exclusive des juridictions d'Abidjan.",
           en: "This website and its legal notice are governed by the laws of the Republic of Côte d'Ivoire and OHADA provisions. Any dispute falls under the exclusive jurisdiction of the courts of Abidjan.",
@@ -619,28 +619,28 @@ export const INITIAL_CMS_PAGES: CmsPage[] = [
     },
     sections: [
       {
-        heading: { fr: 'I. Cadre réglementaire', en: 'I. Regulatory framework' },
+        heading: { fr: 'Cadre réglementaire', en: 'Regulatory framework' },
         body: {
           fr: "ASTRANI met tout en œuvre pour assurer le respect de votre vie privée conformément à la loi ivoirienne N°2013-450 du 19 juin 2013 relative à la protection des données à caractère personnel et au Règlement Général sur la Protection des Données (RGPD) du 27 avril 2016.",
           en: 'ASTRANI is committed to protecting your privacy in compliance with Ivorian Law No. 2013-450 of June 19, 2013 on personal data protection and the European General Data Protection Regulation (GDPR) of April 27, 2016.',
         },
       },
       {
-        heading: { fr: 'II. Données collectées & finalités', en: 'II. Data collected & purposes' },
+        heading: { fr: 'Données collectées & finalités', en: 'Data collected & purposes' },
         body: {
           fr: "Nous collectons vos données directement auprès de vous (client, ancien client, prospect, partenaire) pour :\n• La gestion des commandes, livraisons, retours et demandes de renseignements (intérêt légitime / exécution du contrat) ;\n• L'amélioration de la connaissance client et de nos créations (intérêt légitime) ;\n• La prospection commerciale par voie électronique (consentement explicite, conservé 3 ans après la fin de la relation commerciale).",
           en: 'We collect your data directly from you (customer, former customer, prospect, partner) for:\n• Order management, shipping, returns, and support inquiries (contract execution / legitimate interest);\n• Improving customer experience and product quality (legitimate interest);\n• Electronic commercial outreach (explicit consent, retained up to 3 years after the last interaction).',
         },
       },
       {
-        heading: { fr: 'III. Sécurité & vos droits', en: 'III. Security & your rights' },
+        heading: { fr: 'Sécurité & vos droits', en: 'Security & your rights' },
         body: {
           fr: "ASTRANI prend toutes les mesures nécessaires pour renforcer la sécurité de vos données personnelles. Vous disposez d'un droit d'accès, de rectification, d'effacement, de limitation et d'opposition à la prospection commerciale en écrivant à : contact@group-astrani.com.",
           en: 'ASTRANI implements technical and organizational safeguards to protect your personal data. You may exercise your rights of access, rectification, erasure, restriction, and objection by contacting: contact@group-astrani.com.',
         },
       },
       {
-        heading: { fr: 'IV. Réclamation auprès de l’ARTCI', en: 'IV. Complaint to ARTCI' },
+        heading: { fr: 'Réclamation auprès de l’ARTCI', en: 'Complaint to ARTCI' },
         body: {
           fr: "Si vous estimez que vos droits ne sont pas respectés après nous avoir contactés, vous pouvez adresser une réclamation à l'ARTCI : Abidjan – Marcory Anoumanbo, 18 BP 2203 Abidjan 18 – Côte d'Ivoire · +225 20 34 43 73 · courrier@artci.ci · www.artci.ci.",
           en: "If you believe your rights are not respected after contacting us, you may file a complaint with ARTCI: Abidjan – Marcory Anoumanbo, 18 BP 2203 Abidjan 18 – Côte d'Ivoire · +225 20 34 43 73 · courrier@artci.ci · www.artci.ci.",
@@ -762,14 +762,14 @@ export const INITIAL_CMS_PAGES: CmsPage[] = [
     },
     sections: [
       {
-        heading: { fr: '1. Compte client', en: '1. Customer account' },
+        heading: { fr: 'Compte client', en: 'Customer account' },
         body: {
           fr: "Chaque utilisateur est responsable de la confidentialité de ses identifiants de connexion et de l’exactitude des informations transmises lors de ses commandes.",
           en: 'Each user is responsible for keeping account credentials confidential and providing accurate order information.',
         },
       },
       {
-        heading: { fr: '2. Contenu & disponibilité', en: '2. Content & availability' },
+        heading: { fr: 'Contenu & disponibilité', en: 'Content & availability' },
         body: {
           fr: "Le site est accessible 24h/24 et 7j/7 sauf opérations de maintenance. Les avis publiés sont modérés afin de garantir leur authenticité et leur respect.",
           en: 'The site is accessible 24/7 except during maintenance windows. Published reviews are moderated for authenticity and courtesy.',
@@ -788,14 +788,14 @@ export const INITIAL_CMS_PAGES: CmsPage[] = [
     },
     sections: [
       {
-        heading: { fr: '1. Mesurer votre pied', en: '1. Measure your foot' },
+        heading: { fr: 'Mesurer votre pied', en: 'Measure your foot' },
         body: {
           fr: "Posez une feuille contre un mur et placez votre talon bien à plat contre celui-ci. Tracez un trait devant votre orteil le plus long, puis mesurez la distance en centimètres. Effectuez la mesure en fin de journée, moment où le pied est légèrement plus large.",
           en: 'Place a sheet of paper against a wall and rest your heel flat against it. Mark the tip of your longest toe and measure the distance in centimeters. Measure at the end of the day when your feet are naturally slightly wider.',
         },
       },
       {
-        heading: { fr: '2. Conseil de nos artisans', en: '2. Artisan advice' },
+        heading: { fr: 'Conseil de nos artisans', en: 'Artisan advice' },
         body: {
           fr: "Nos mocassins sont confectionnés en cuir pleine fleur souple qui s'adapte progressivement à la morphologie de votre pied. Si vous hésitez entre deux pointures, choisissez la pointure supérieure ou contactez notre service client sur WhatsApp (+225 07 78 09 87 10).",
           en: 'Our loafers are handcrafted in supple full-grain leather that molds comfortably to your foot over time. If you are between two sizes, opt for the larger one or reach our concierge on WhatsApp (+225 07 78 09 87 10).',

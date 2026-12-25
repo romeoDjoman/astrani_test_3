@@ -49,7 +49,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 185,
+    priceEur: 110,
     image: '/assets/aistudio/la-stratege-cuir-lisse-packshot-6a89b20032161_6e31be20.jpg',
     lifestyleImage: '/assets/aistudio/la-stratege-cuir-lisse-galerie-6aea59ce96691_7d9ee64c.jpg',
     colorways: [
@@ -94,7 +94,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 190,
+    priceEur: 119,
     image: '/assets/aistudio/la-stratege-cuir-graine-packshot-6a89b33462ed3_f6f14386.jpg',
     lifestyleImage: '/assets/aistudio/la-stratege-cuir-graine-galerie-6aea5be9d0fa3_823dbe82.jpg',
     colorways: [
@@ -138,7 +138,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 165,
+    priceEur: 91,
     image: '/assets/aistudio/la-gracieuse-sans-boucle-packshot-6aea27e866614_489846b5.jpg',
     lifestyleImage: '/assets/aistudio/la-gracieuse-sans-boucle-galerie-6af050e046492_44410145.jpg',
     colorways: [
@@ -182,7 +182,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 180,
+    priceEur: 95,
     image: '/assets/aistudio/la-prestigieuse-cuir-glace-packshot-6aea29ac01e32_1c591a2d.jpg',
     lifestyleImage: '/assets/aistudio/la-prestigieuse-cuir-glace-galerie-6aea5e0fee310_4d149714.jpg',
     colorways: [
@@ -226,7 +226,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 175,
+    priceEur: 96,
     image: '/assets/aistudio/la-gracieuse-avec-boucle-packshot-6aea2a78c94a8_709dc0c8.jpg',
     lifestyleImage: '/assets/aistudio/la-gracieuse-avec-boucle-galerie-6afe085d4d948_38f76c12.jpg',
     colorways: [
@@ -269,7 +269,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 170,
+    priceEur: 99,
     image: '/assets/aistudio/la-passionnee-packshot-6aea2ea69c395_8795dd93.jpg',
     lifestyleImage: '/assets/aistudio/la-passionnee-galerie-6aea5ea8b106b_5c680db7.jpg',
     colorways: [
@@ -312,7 +312,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 175,
+    priceEur: 130,
     image: HERO_MOC,
     colorways: [
       { id: 'cafe', name: { fr: 'Café grainé', en: 'Espresso grained' }, hex: '#38251A', image: MOC_CAFE },
@@ -357,7 +357,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 195,
+    priceEur: 110,
     image: '/assets/aistudio/intemporel-semelle-degradee-packshot-6aea49f2c7a7f_139280ec.jpg',
     lifestyleImage: '/assets/aistudio/intemporel-semelle-degradee-galerie-6aea5ae5d2e10_16d3ab3f.jpg',
     colorways: [
@@ -401,7 +401,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 180,
+    priceEur: 105,
     image: '/assets/aistudio/intemporel-semelle-unie-packshot-6aea323764532_fc7dffb9.jpg',
     lifestyleImage: '/assets/aistudio/intemporel-semelle-unie-galerie-6aea5cdda86d1_4e7b0166.jpg',
     colorways: [
@@ -444,7 +444,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 175,
+    priceEur: 125,
     image: '/assets/aistudio/objectif-cuir-lisse-packshot-6a89b785d6287_39eb4340.jpg',
     lifestyleImage: '/assets/aistudio/objectif-cuir-lisse-galerie-6aea50f148354_8e67a1ce.jpg',
     colorways: [
@@ -487,7 +487,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 195,
+    priceEur: 120,
     image: MOC_NOIR,
     lifestyleImage: HERO_2,
     colorways: [
@@ -532,7 +532,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 190,
+    priceEur: 114,
     image: MOC_CAFE,
     colorways: [
       { id: 'cafe', name: { fr: 'Café texturé', en: 'Textured espresso' }, hex: '#38251A', image: MOC_CAFE },
@@ -575,7 +575,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 185,
+    priceEur: 110,
     image: MOC_COGNAC,
     colorways: [
       { id: 'cognac', name: { fr: 'Cognac classique', en: 'Classic cognac' }, hex: '#965A2B', image: MOC_COGNAC },
@@ -618,7 +618,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 185,
+    priceEur: 120,
     image: '/assets/aistudio/orateur-galerie-6afe1f7686f77_6a118f50.jpg',
     lifestyleImage: '/assets/aistudio/orateur-galerie-6afe1f76906a8_41c158de.jpg',
     colorways: [
@@ -661,7 +661,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 190,
+    priceEur: 125,
     image: '/assets/aistudio/audacieux-packshot-6aea668df3110_84e3c2bd.jpg',
     lifestyleImage: '/assets/aistudio/audacieux-galerie-6aea668e04965_0d7860d9.jpg',
     colorways: [
@@ -704,7 +704,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 175,
+    priceEur: 110,
     image: '/assets/aistudio/la-stratege-cuir-lisse-packshot-6afe0f5b1fe10_be6a7061.jpg',
     lifestyleImage: '/assets/aistudio/la-stratege-cuir-lisse-galerie-6afe0f5b27bd7_43eeed30.jpg',
     colorways: [
@@ -748,7 +748,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 185,
+    priceEur: 110,
     image: '/assets/aistudio/stratege-a-boucle-packshot-6afe11cde95a6_dbe5e4e8.jpg',
     lifestyleImage: '/assets/aistudio/stratege-a-boucle-galerie-6afe11cdf3a21_00161a0c.jpg',
     colorways: [
@@ -792,7 +792,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 155,
+    priceEur: 110,
     image: '/assets/aistudio/ballerines-2-boucles-packshot-6afe1330ef353_654d9eae.jpg',
     lifestyleImage: '/assets/aistudio/ballerines-2-boucles-galerie-6afe1331009d7_da53c653.jpg',
     colorways: [
@@ -836,7 +836,7 @@ export const INITIAL_PRODUCTS: Product[] = [
       fr: 'Façonné artisanalement en Côte d’Ivoire',
       en: "Handcrafted in Côte d'Ivoire",
     },
-    priceEur: 225,
+    priceEur: 120,
     image: '/assets/aistudio/richelieu-le-formel-packshot-6afe17dbe470d_abff0020.jpg',
     lifestyleImage: '/assets/aistudio/richelieu-le-formel-galerie-6afe1fad84ac1_dc5ffdab.jpg',
     colorways: [

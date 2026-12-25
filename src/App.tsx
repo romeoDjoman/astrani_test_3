@@ -16,7 +16,6 @@ import {
 import {
   BRAND_CRAFT_IMAGE,
   BRAND_HERO_SAVOIR_FAIRE,
-  BRAND_MOC_COGNAC,
   DEFAULT_SITE_SETTINGS,
   ENRICHED_INITIAL_PRODUCTS,
   INITIAL_CMS_PAGES,
@@ -804,14 +803,14 @@ export function App() {
                         className="group relative overflow-hidden bg-espresso text-left cursor-pointer"
                       >
                         <img
-                          src={BRAND_MOC_COGNAC}
+                          src="/assets/aistudio/la-passionnee-galerie-6aea5ea8b106b_5c680db7.jpg"
                           alt={
                             locale === 'fr'
-                              ? 'Mocassin à pampilles cognac Astrani'
-                              : 'Astrani cognac tassel loafer'
+                              ? 'Mocassin La Passionnée en cuir glacé noir à franges Astrani'
+                              : 'Astrani La Passionnée glazed black fringed loafer'
                           }
                           referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
+                          className="absolute inset-0 w-full h-full object-cover object-[50%_78%] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-espresso/80 via-espresso/10 to-transparent" />
                         <span className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-[11px] uppercase tracking-[0.2em] text-cream font-medium">

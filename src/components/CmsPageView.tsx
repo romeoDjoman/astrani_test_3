@@ -17,6 +17,13 @@ const LEGAL_NAV_ITEMS: { slug: string; label: { fr: string; en: string } }[] = [
   { slug: 'cgv', label: { fr: 'Conditions de vente (CGV)', en: 'Terms of Sale' } },
 ];
 
+function stripLeadingSectionNumber(heading: string): string {
+  return heading
+    .trim()
+    .replace(/^(?:(?:\d{1,2}|[IVXLCDM]{1,4})\s*[.)\-–—:]|\d{2})\s+/, '')
+    .trim();
+}
+
 function renderRichBody(text: string) {
   const blocks = text
     .split(/\n{2,}/)
@@ -285,7 +292,9 @@ export function CmsPageView({
                       <span className="text-[12px] font-semibold text-[#965A2B] tabular-nums shrink-0">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
-                      <span className="leading-snug">{section.heading[locale]}</span>
+                      <span className="leading-snug">
+                        {stripLeadingSectionNumber(section.heading[locale])}
+                      </span>
                     </a>
                   </li>
                 ))}
@@ -306,7 +315,7 @@ export function CmsPageView({
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   <h2 className="font-display text-[24px] sm:text-[28px] leading-tight text-[#38251A]">
-                    {section.heading[locale]}
+                    {stripLeadingSectionNumber(section.heading[locale])}
                   </h2>
                 </div>
                 <div className="space-y-4">{renderRichBody(section.body[locale])}</div>
