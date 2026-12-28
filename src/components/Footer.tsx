@@ -291,7 +291,7 @@ export function Footer({
             </ul>
           </div>
 
-          {/* Column 4: Préférences & Back-Office */}
+          {/* Column 4: Préférences */}
           <div className="md:col-span-2 space-y-3 text-[13px]">
             <h3 className="text-[11px] uppercase tracking-[0.14em] text-[#D9B24C] font-medium">
               {cfg.colPreferencesTitle[locale]}
@@ -325,13 +325,6 @@ export function Footer({
                 className="editorial-link text-left hover:text-white cursor-pointer block"
               >
                 {locale === 'fr' ? 'Gérer les cookies' : 'Manage cookies'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('gestion')}
-                className="editorial-link text-left text-[#D9B24C] hover:text-white cursor-pointer block"
-              >
-                {locale === 'fr' ? 'Espace Gestion & Back-Office' : 'Back Office & Admin'}
               </button>
             </div>
           </div>
