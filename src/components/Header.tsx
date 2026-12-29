@@ -60,7 +60,9 @@ export function Header({
       {bannerOpen && (
         <div className="hidden sm:flex items-center justify-between px-6 lg:px-10 h-9 bg-espresso text-cream text-[12px]">
           <p className="truncate tracking-[0.02em] text-left">
-            {locale === 'fr'
+            {flashPromoActive && flashPromoText
+              ? flashPromoText
+              : locale === 'fr'
               ? 'Fabrication & livraison en 3 semaines maximum · Paiement sécurisé 100 %'
               : 'Production and delivery within 3 weeks maximum · 100% secure payment'}
           </p>

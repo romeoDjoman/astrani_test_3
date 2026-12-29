@@ -68,34 +68,60 @@ export async function fetchProductsFromDb(): Promise<Product[]> {
   }
 }
 
+function bilingual(m: { fr?: string; en?: string } | undefined, maxLen: number) {
+  const fr = (m?.fr ?? '').trim();
+  const en = (m?.en ?? '').trim();
+  return {
+    fr: (fr || en).slice(0, maxLen),
+    en: (en || fr).slice(0, maxLen),
+  };
+}
+
 function toProductPayload(product: Product) {
+  const cleanCategory =
+    (product.category || 'mocassins')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_')
+      .slice(0, 64) || 'mocassins';
+  const cleanName = bilingual(product.name, 140);
+  const cleanSlug = (product.slug || slugify(cleanName.fr || product.sku)).slice(0, 128);
+  const priceEur = Math.max(1, Number(product.priceEur) || 1);
+  const rawSale =
+    product.salePriceEur !== null && product.salePriceEur !== undefined
+      ? Number(product.salePriceEur)
+      : null;
+  const salePriceEur =
+    rawSale !== null && rawSale > 0 && rawSale < priceEur ? rawSale : null;
+
   return stripUndefined({
-    sku: product.sku.toUpperCase().slice(0, 64),
-    slug: (product.slug || slugify(product.name.fr)).slice(0, 128),
-    collection: product.collection.slice(0, 80),
+    sku: (product.sku || `AST-${Date.now()}`).toUpperCase().slice(0, 64),
+    slug: cleanSlug,
+    collection: (product.collection || 'Collection 01').slice(0, 80),
     gender: product.gender,
-    category: product.category,
+    category: cleanCategory,
     subCategory: product.subCategory?.slice(0, 80),
-    name: { fr: product.name.fr.slice(0, 140), en: product.name.en.slice(0, 140) },
-    subtitle: { fr: product.subtitle.fr.slice(0, 200), en: product.subtitle.en.slice(0, 200) },
-    description: { fr: product.description.fr.slice(0, 1200), en: product.description.en.slice(0, 1200) },
-    material: { fr: product.material.fr.slice(0, 200), en: product.material.en.slice(0, 200) },
-    construction: { fr: product.construction.fr.slice(0, 200), en: product.construction.en.slice(0, 200) },
-    originNote: { fr: product.originNote.fr.slice(0, 200), en: product.originNote.en.slice(0, 200) },
-    priceEur: Math.max(1, Number(product.priceEur) || 1),
-    salePriceEur:
-      product.salePriceEur && product.salePriceEur > 0 ? Number(product.salePriceEur) : null,
-    stock: Math.max(0, Number(product.stock) || 0),
+    name: cleanName,
+    subtitle: bilingual(product.subtitle, 200),
+    description: bilingual(product.description, 1200),
+    material: bilingual(product.material, 200),
+    construction: bilingual(product.construction, 200),
+    originNote: bilingual(product.originNote, 200),
+    priceEur,
+    salePriceEur,
+    stock: Math.max(0, Math.min(100000, Math.round(Number(product.stock) || 0))),
     weightGrams: Number(product.weightGrams) || 750,
     hsCode: (product.hsCode || '6403.59').slice(0, 24),
     image: product.image ? product.image.slice(0, 500) : null,
     imagePosition: product.imagePosition ? product.imagePosition.slice(0, 40) : null,
     lifestyleImage: product.lifestyleImage ? product.lifestyleImage.slice(0, 500) : null,
     featured: Boolean(product.featured),
-    tag: product.tag ? { fr: product.tag.fr.slice(0, 80), en: product.tag.en.slice(0, 80) } : undefined,
+    tag:
+      product.tag && (product.tag.fr?.trim() || product.tag.en?.trim())
+        ? bilingual(product.tag, 80)
+        : undefined,
     atelierSilhouette: product.atelierSilhouette,
-    colorways: product.colorways.slice(0, 12),
-    sizes: product.sizes.slice(0, 20),
+    colorways: (product.colorways?.length ? product.colorways : [{ id: 'noir', name: { fr: 'Noir', en: 'Black' }, hex: '#141413' }]).slice(0, 12),
+    sizes: (product.sizes?.length ? product.sizes : ['Unique']).slice(0, 20),
     perks: product.perks?.slice(0, 10),
     whatsappLink: product.whatsappLink ? product.whatsappLink.slice(0, 500) : null,
     updatedAt: serverTimestamp(),
@@ -493,7 +519,7 @@ export async function adjustStockForOrderInDb(
   order: OrderRecord,
   direction: -1 | 1,
   products: Product[]
-): Promise<Product[]> {
+): Promise<{ products: Product[]; failedCount: number }> {
   const bySku = new Map<string, Product>();
   for (const p of products) {
     if (p.sku) bySku.set(p.sku.toUpperCase(), p);
@@ -503,18 +529,29 @@ export async function adjustStockForOrderInDb(
     const prod = bySku.get((item.sku || '').toUpperCase());
     if (!prod) continue;
     const prev = updates.get(prod.id) ?? prod.stock;
-    updates.set(prod.id, Math.max(0, Math.min(100000, prev + direction * Math.max(0, Number(item.quantity) || 0))));
+    updates.set(
+      prod.id,
+      Math.max(0, Math.min(100000, prev + direction * Math.max(0, Number(item.quantity) || 0)))
+    );
   }
-  if (updates.size === 0) return products;
+  if (updates.size === 0) return { products, failedCount: 0 };
+  const targets = products
+    .filter((p) => updates.has(p.id))
+    .map((p) => ({ ...p, stock: updates.get(p.id)! }));
+  const results = await Promise.allSettled(targets.map((p) => upsertProductInDb(p)));
+  const succeededIds = new Set<string>();
+  let failedCount = 0;
+  results.forEach((res, idx) => {
+    if (res.status === 'fulfilled') {
+      succeededIds.add(targets[idx].id);
+    } else {
+      failedCount += 1;
+    }
+  });
   const nextProducts = products.map((p) =>
-    updates.has(p.id) ? { ...p, stock: updates.get(p.id)! } : p
+    succeededIds.has(p.id) ? { ...p, stock: updates.get(p.id)! } : p
   );
-  await Promise.allSettled(
-    nextProducts
-      .filter((p) => updates.has(p.id))
-      .map((p) => upsertProductInDb(p))
-  );
-  return nextProducts;
+  return { products: nextProducts, failedCount };
 }
 
 /* ---------- RETURNS ---------- */
@@ -706,6 +743,15 @@ export async function fetchNewsletterForAdmin(): Promise<NewsletterSubscriber[]>
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'newsletterSubscribers');
+  }
+}
+
+export async function deleteNewsletterSubscriberInDb(subId: string): Promise<void> {
+  const id = safeId(subId);
+  try {
+    await deleteDoc(doc(db, 'newsletterSubscribers', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `newsletterSubscribers/${id}`);
   }
 }
 

@@ -33,7 +33,9 @@ import { useAuth } from '../context/AuthContext';
 import { uploadProductImageFromDevice } from '../utils/mediaUpload';
 import {
   addAdminInDb,
+  adjustStockForOrderInDb,
   deleteCmsPageInDb,
+  deleteNewsletterSubscriberInDb,
   deleteProductInDb,
   deletePromoCodeInDb,
   deletePromotionInDb,
@@ -60,12 +62,12 @@ import {
   syncCatalogPricesToFirestore,
   updateContactStatusInDb,
   updateOrderReturnInDb,
-  adjustStockForOrderInDb,
   updateOrderStatusInDb,
   upsertProductInDb,
 } from '../lib/firestoreService';
 import { AnalyticsPanel } from './admin/AnalyticsPanel';
 import { UsersAdminsPanel } from './admin/UsersAdminsPanel';
+import { formatAdminError, tr } from './admin/adminI18n';
 import {
   BrandPageEditor,
   CategoriesEditor,
@@ -121,6 +123,7 @@ import {
 
 interface BackOfficeViewProps {
   locale: Locale;
+  onLocaleChange?: (next: Locale) => void;
   currency: Currency;
   products: Product[];
   settings: SiteSettings;
@@ -149,26 +152,36 @@ type AdminSection =
   | 'settings'
   | 'international';
 
-const NAV_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Vue d’ensemble', icon: LayoutDashboard },
-  { id: 'analytics', label: 'Analytiques', icon: BarChart3 },
-  { id: 'catalog', label: 'Catalogue & Catégories', icon: ShoppingBag },
-  { id: 'media', label: 'Hero & Médias', icon: ImageIcon },
-  { id: 'pagesContent', label: 'Vitrine, Marque & Footer', icon: Layers },
-  { id: 'cookies', label: 'Cookies & RGPD', icon: Cookie },
-  { id: 'orders', label: 'Commandes', icon: Package },
-  { id: 'returns', label: 'Retours clients', icon: RotateCcw },
-  { id: 'marketing', label: 'Promos & Codes', icon: Megaphone },
-  { id: 'reviews', label: 'Modération avis', icon: Star },
-  { id: 'users', label: 'Comptes & Admins', icon: Users },
-  { id: 'community', label: 'Newsletter & Messages', icon: Mail },
-  { id: 'cms', label: 'Pages CMS', icon: FileText },
-  { id: 'settings', label: 'Paramètres du site', icon: Settings },
-  { id: 'international', label: 'Paiements, Logistique & Stratégie', icon: Globe2 },
+const NAV_ITEMS: { id: AdminSection; labelFr: string; labelEn: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', labelFr: 'Vue d’ensemble', labelEn: 'Overview', icon: LayoutDashboard },
+  { id: 'analytics', labelFr: 'Analytiques', labelEn: 'Analytics', icon: BarChart3 },
+  { id: 'catalog', labelFr: 'Catalogue & Catégories', labelEn: 'Catalog & Categories', icon: ShoppingBag },
+  { id: 'media', labelFr: 'Hero & Médias', labelEn: 'Hero & Media', icon: ImageIcon },
+  { id: 'pagesContent', labelFr: 'Vitrine, Marque & Footer', labelEn: 'Showcase, Brand & Footer', icon: Layers },
+  { id: 'cookies', labelFr: 'Cookies & RGPD', labelEn: 'Cookies & GDPR', icon: Cookie },
+  { id: 'orders', labelFr: 'Commandes', labelEn: 'Orders', icon: Package },
+  { id: 'returns', labelFr: 'Retours clients', labelEn: 'Returns', icon: RotateCcw },
+  { id: 'marketing', labelFr: 'Promos & Codes', labelEn: 'Promotions & Codes', icon: Megaphone },
+  { id: 'reviews', labelFr: 'Modération avis', labelEn: 'Reviews', icon: Star },
+  { id: 'users', labelFr: 'Comptes & Admins', labelEn: 'Accounts & Admins', icon: Users },
+  { id: 'community', labelFr: 'Newsletter & Messages', labelEn: 'Newsletter & Messages', icon: Mail },
+  { id: 'cms', labelFr: 'Pages CMS', labelEn: 'CMS Pages', icon: FileText },
+  { id: 'settings', labelFr: 'Paramètres du site', labelEn: 'Site Settings', icon: Settings },
+  { id: 'international', labelFr: 'Paiements, Logistique & Stratégie', labelEn: 'Payments, Logistics & Strategy', icon: Globe2 },
 ];
+
+const RETURN_STATUS_LABELS: Record<OrderReturn['status'], { fr: string; en: string }> = {
+  pending: { fr: 'En attente', en: 'Pending' },
+  approved: { fr: 'Approuvé', en: 'Approved' },
+  refunded: { fr: 'Remboursé', en: 'Refunded' },
+  rejected: { fr: 'Refusé', en: 'Rejected' },
+};
+
+const PROMO_CODE_REGEX = /^[A-Z0-9_-]{2,40}$/;
 
 export function BackOfficeView({
   locale,
+  onLocaleChange,
   currency,
   products,
   settings,
@@ -199,6 +212,7 @@ export function BackOfficeView({
   const [draftSettings, setDraftSettings] = useState<SiteSettings>(settings);
   const [loadingData, setLoadingData] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [confirmSeed, setConfirmSeed] = useState(false);
   const [syncingPrices, setSyncingPrices] = useState(false);
   const [catalogFilter, setCatalogFilter] = useState<'all' | Product['gender']>('all');
   const [mediaGroup, setMediaGroup] = useState<'all' | MediaAssetItem['group']>('all');
@@ -207,8 +221,9 @@ export function BackOfficeView({
     group: 'collection',
     src: '',
   });
-  const [uploadingSlot, setUploadingSlot] = useState<'image' | 'lifestyle' | 'media' | null>(null);
+  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [contentTab, setContentTab] = useState<'home' | 'collection' | 'brand' | 'footer'>('home');
+  const [newSubject, setNewSubject] = useState('');
 
   // Product editor state
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -226,12 +241,15 @@ export function BackOfficeView({
     titleFr: '',
     titleEn: '',
     descFr: '',
+    descEn: '',
     badgeFr: 'Offre limitée',
+    badgeEn: 'Limited offer',
     promoCode: '',
     imageUrl: '/src/assets/brand/hero-134A0573.jpg',
     endDate: '2027-06-30',
   });
   const [editingPage, setEditingPage] = useState<CmsPage | null>(null);
+  const [editingPageIsExisting, setEditingPageIsExisting] = useState(false);
   const [intlTab, setIntlTab] = useState<'payments' | 'logistics' | 'compliance' | 'strategy'>('payments');
   const [gatewayStatus, setGatewayStatus] = useState<{
     stripeConfigured: boolean;
@@ -246,21 +264,31 @@ export function BackOfficeView({
     setDraftSettings(settings);
   }, [settings]);
 
+  const dateLocale = locale === 'fr' ? 'fr-FR' : 'en-GB';
+  const allMediaOptions = getAllMediaOptions(draftSettings);
+
   const notify = (msg: string) => {
     setErrorMsg(null);
     setNotice(msg);
-    setTimeout(() => setNotice(null), 4000);
+    setTimeout(() => setNotice(null), 4500);
   };
 
   const fail = (err: unknown) => {
-    setErrorMsg(err instanceof Error ? err.message : 'Une erreur est survenue.');
+    setErrorMsg(formatAdminError(err, locale));
+  };
+
+  const uploadHelper = async (file: File): Promise<string> => {
+    if (!user) {
+      throw new Error(tr(locale, 'Connexion administrateur requise.', 'Administrator sign-in required.'));
+    }
+    return uploadProductImageFromDevice(file, user);
   };
 
   const loadAdminData = async () => {
     if (!isAdmin) return;
     setLoadingData(true);
     try {
-      const [ords, rets, pcs, camps, revs, subs, msgs, pgs, usrs, adms, evts] = await Promise.all([
+      const results = await Promise.allSettled([
         fetchAllOrdersForAdmin(),
         fetchAllReturnsForAdmin(),
         fetchAllPromoCodesFromDb(),
@@ -269,30 +297,66 @@ export function BackOfficeView({
         fetchNewsletterForAdmin(),
         fetchContactMessagesForAdmin(),
         fetchAllPagesForAdmin(),
-        fetchAllUsersForAdmin().catch(() => [] as UserProfile[]),
-        fetchAllAdminsForAdmin().catch(() => [] as AdminRecord[]),
-        fetchAnalyticsEventsForAdmin(500).catch(() => [] as AnalyticsEvent[]),
+        fetchAllUsersForAdmin(),
+        fetchAllAdminsForAdmin(),
+        fetchAnalyticsEventsForAdmin(500),
       ]);
-      const mergedPagesMap = new Map<string, CmsPage>();
-      for (const p of INITIAL_CMS_PAGES) mergedPagesMap.set(p.slug, p);
-      for (const p of pgs) mergedPagesMap.set(p.slug, p);
-      const mergedPages = Array.from(mergedPagesMap.values());
-      const resolvedPromos = pcs.length > 0 ? pcs : INITIAL_PROMO_CODES;
-      const resolvedCampaigns = camps.length > 0 ? camps : INITIAL_PROMOTIONS;
 
-      setOrders(ords);
-      setReturnsList(rets);
-      setPromoCodes(resolvedPromos);
-      setPromotions(resolvedCampaigns);
-      setReviews(revs);
-      setSubscribers(subs);
-      setMessages(msgs);
-      setPages(mergedPages);
-      setUsersList(usrs);
-      setAdminsList(adms);
-      setAnalyticsEvents(evts);
-      onPromotionsChanged(resolvedCampaigns);
-      onPagesChanged(mergedPages);
+      const [ordsR, retsR, pcsR, campsR, revsR, subsR, msgsR, pgsR, usrsR, admsR, evtsR] = results;
+      const errors: string[] = [];
+      const captureErr = (label: string, r: PromiseRejectedResult) => {
+        errors.push(`${label}: ${formatAdminError(r.reason, locale)}`);
+      };
+
+      if (ordsR.status === 'fulfilled') setOrders(ordsR.value);
+      else captureErr(tr(locale, 'Commandes', 'Orders'), ordsR);
+
+      if (retsR.status === 'fulfilled') setReturnsList(retsR.value);
+      else captureErr(tr(locale, 'Retours', 'Returns'), retsR);
+
+      if (pcsR.status === 'fulfilled') {
+        setPromoCodes(pcsR.value);
+      } else {
+        setPromoCodes(INITIAL_PROMO_CODES);
+        captureErr(tr(locale, 'Codes promo', 'Promo codes'), pcsR);
+      }
+
+      if (campsR.status === 'fulfilled') {
+        setPromotions(campsR.value);
+        onPromotionsChanged(campsR.value);
+      } else {
+        setPromotions(INITIAL_PROMOTIONS);
+        onPromotionsChanged(INITIAL_PROMOTIONS);
+        captureErr(tr(locale, 'Campagnes', 'Campaigns'), campsR);
+      }
+
+      if (revsR.status === 'fulfilled') setReviews(revsR.value);
+      else captureErr(tr(locale, 'Avis', 'Reviews'), revsR);
+
+      if (subsR.status === 'fulfilled') setSubscribers(subsR.value);
+      else captureErr('Newsletter', subsR);
+
+      if (msgsR.status === 'fulfilled') setMessages(msgsR.value);
+      else captureErr('Messages', msgsR);
+
+      if (pgsR.status === 'fulfilled') {
+        const mergedPagesMap = new Map<string, CmsPage>();
+        for (const p of INITIAL_CMS_PAGES) mergedPagesMap.set(p.slug, p);
+        for (const p of pgsR.value) mergedPagesMap.set(p.slug, p);
+        const mergedPages = Array.from(mergedPagesMap.values());
+        setPages(mergedPages);
+        onPagesChanged(mergedPages);
+      } else {
+        captureErr('CMS', pgsR);
+      }
+
+      if (usrsR.status === 'fulfilled') setUsersList(usrsR.value);
+      if (admsR.status === 'fulfilled') setAdminsList(admsR.value);
+      if (evtsR.status === 'fulfilled') setAnalyticsEvents(evtsR.value);
+
+      if (errors.length > 0) {
+        setErrorMsg(errors.join(' · '));
+      }
     } catch (err) {
       fail(err);
     } finally {
@@ -302,11 +366,15 @@ export function BackOfficeView({
 
   useEffect(() => {
     if (isAdmin) {
-      loadAdminData();
+      void loadAdminData();
       fetch('/api/payments/status')
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => {
+          const ct = r.headers.get('content-type') || '';
+          return r.ok && ct.includes('application/json') ? r.json() : null;
+        })
         .then((data) => {
-          if (data) setGatewayStatus(data);
+          if (data && typeof data === 'object') setGatewayStatus(data);
+          else setGatewayStatus(null);
         })
         .catch(() => setGatewayStatus(null));
     }
@@ -315,7 +383,7 @@ export function BackOfficeView({
   if (!authReady) {
     return (
       <div className="max-w-lg mx-auto py-24 px-6 text-center text-[#63554A]">
-        Chargement de l’espace Gestion…
+        {tr(locale, 'Chargement de l’espace Gestion…', 'Loading back-office…')}
       </div>
     );
   }
@@ -329,15 +397,23 @@ export function BackOfficeView({
           </div>
           <div className="space-y-2">
             <p className="text-[11px] uppercase tracking-[0.18em] text-[#965A2B] font-semibold">
-              Back-Office Sécurisé
+              {tr(locale, 'Back-Office Sécurisé', 'Secured Back-Office')}
             </p>
             <h1 className="font-display text-[32px] text-[#38251A] leading-tight">
-              Accès réservé aux administrateurs
+              {tr(locale, 'Accès réservé aux administrateurs', 'Administrator access only')}
             </h1>
             <p className="text-[14px] text-[#63554A] leading-relaxed">
               {user
-                ? `Connecté en tant que ${user.email}, ce compte ne dispose pas des droits d’administration Firestore. Connectez-vous avec un compte Google administrateur autorisé ou demandez l’ajout de votre UID dans la collection admins.`
-                : 'Connectez-vous avec un compte Google administrateur autorisé pour gérer le catalogue, les commandes, les promotions et les paramètres.'}
+                ? tr(
+                    locale,
+                    `Connecté en tant que ${user.email}, ce compte ne dispose pas des droits d’administration Firestore. Connectez-vous avec un compte Google administrateur autorisé ou demandez l’ajout de votre UID dans la collection admins.`,
+                    `Signed in as ${user.email}, this account does not have Firestore admin rights. Sign in with an authorized Google administrator account or ask to add your UID to the admins collection.`
+                  )
+                : tr(
+                    locale,
+                    'Connectez-vous avec un compte Google administrateur autorisé pour gérer le catalogue, les commandes, les promotions et les paramètres.',
+                    'Sign in with an authorized Google administrator account to manage the catalog, orders, promotions, and settings.'
+                  )}
             </p>
           </div>
           <button
@@ -345,7 +421,11 @@ export function BackOfficeView({
             onClick={() => signIn()}
             className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[14px] font-medium hover:bg-[#965A2B] transition-colors cursor-pointer"
           >
-            <span>{user ? 'Changer de compte Google' : 'Se connecter avec Google'}</span>
+            <span>
+              {user
+                ? tr(locale, 'Changer de compte Google', 'Switch Google account')
+                : tr(locale, 'Se connecter avec Google', 'Sign in with Google')}
+            </span>
           </button>
           {authError && (
             <div
@@ -354,12 +434,20 @@ export function BackOfficeView({
             >
               {authError.code === 'auth/unauthorized-domain' ? (
                 <p>
-                  Connexion Google bloquée sur ce domaine. Ajoutez « {authError.domain} » dans
-                  Firebase Console → Authentication → Settings → Authorized domains (projet{' '}
-                  {authError.projectId}).
+                  {tr(
+                    locale,
+                    `Connexion Google bloquée sur ce domaine. Ajoutez « ${authError.domain} » dans Firebase Console → Authentication → Settings → Authorized domains (projet ${authError.projectId}).`,
+                    `Google Sign-In is blocked on this domain. Add "${authError.domain}" in Firebase Console → Authentication → Settings → Authorized domains (project ${authError.projectId}).`
+                  )}
                 </p>
               ) : (
-                <p>Impossible de vous connecter pour le moment ({authError.code}).</p>
+                <p>
+                  {tr(
+                    locale,
+                    `Impossible de vous connecter pour le moment (${authError.code}).`,
+                    `Unable to sign in right now (${authError.code}).`
+                  )}
+                </p>
               )}
             </div>
           )}
@@ -376,11 +464,18 @@ export function BackOfficeView({
 
   const handleSeedDatabase = async () => {
     setSeeding(true);
+    setConfirmSeed(false);
     try {
       await seedDefaultsToFirestore();
       await onRefreshStorefront();
       await loadAdminData();
-      notify('Base Firestore initialisée avec succès (catalogue, promos, pages CMS et paramètres).');
+      notify(
+        tr(
+          locale,
+          'Base Firestore initialisée avec succès (catalogue, promos, pages CMS et paramètres).',
+          'Firestore database initialized successfully (catalog, promos, CMS pages, and settings).'
+        )
+      );
     } catch (err) {
       fail(err);
     } finally {
@@ -396,8 +491,16 @@ export function BackOfficeView({
       await loadAdminData();
       notify(
         count > 0
-          ? `${count} prix produits mis à jour dans Firestore (sans modifier vos textes, stocks ni paramètres).`
-          : 'Aucun produit correspondant trouvé dans Firestore. Utilisez « Initialiser la base Firestore » si la base est vide.'
+          ? tr(
+              locale,
+              `${count} prix produits mis à jour dans Firestore (sans modifier vos textes, stocks ni paramètres).`,
+              `${count} product prices updated in Firestore (texts, stock, and settings untouched).`
+            )
+          : tr(
+              locale,
+              'Aucun produit correspondant trouvé dans Firestore. Utilisez « Initialiser la base Firestore » si la base est vide.',
+              'No matching products found in Firestore. Use "Initialize Firestore" if the database is empty.'
+            )
       );
     } catch (err) {
       fail(err);
@@ -408,7 +511,8 @@ export function BackOfficeView({
 
   const handleDeviceImageUpload = async (
     file: File | undefined,
-    target: 'image' | 'lifestyle' | 'media'
+    target: string,
+    slideIndex?: number
   ) => {
     if (!file || !user) return;
     setUploadingSlot(target);
@@ -417,17 +521,57 @@ export function BackOfficeView({
       const uploadedUrl = await uploadProductImageFromDevice(file, user);
       if (target === 'image') {
         setEditingProduct((prev) => (prev ? { ...prev, image: uploadedUrl } : prev));
-        notify('Photo principale importée depuis votre appareil. Cliquez sur « Enregistrer le produit » pour valider.');
+        notify(
+          tr(
+            locale,
+            'Photo principale importée depuis votre appareil. Cliquez sur « Enregistrer » pour valider.',
+            'Main photo uploaded from your device. Click "Save" to confirm.'
+          )
+        );
       } else if (target === 'lifestyle') {
         setEditingProduct((prev) => (prev ? { ...prev, lifestyleImage: uploadedUrl } : prev));
-        notify('Photo portée importée depuis votre appareil. Cliquez sur « Enregistrer le produit » pour valider.');
+        notify(
+          tr(
+            locale,
+            'Photo portée importée depuis votre appareil. Cliquez sur « Enregistrer » pour valider.',
+            'Lifestyle photo uploaded from your device. Click "Save" to confirm.'
+          )
+        );
+      } else if (target === 'campaign') {
+        setNewCampaign((prev) => ({ ...prev, imageUrl: uploadedUrl }));
+        notify(
+          tr(
+            locale,
+            'Visuel de campagne importé. Cliquez sur « Publier la campagne » pour enregistrer.',
+            'Campaign visual uploaded. Click "Publish campaign" to save.'
+          )
+        );
+      } else if (target.startsWith('slide-') && typeof slideIndex === 'number') {
+        setDraftSettings((prev) => {
+          const next = [...prev.heroSlides];
+          if (next[slideIndex]) next[slideIndex] = { ...next[slideIndex], image: uploadedUrl };
+          return { ...prev, heroSlides: next };
+        });
+        notify(
+          tr(
+            locale,
+            'Image Hero importée. Cliquez sur « Enregistrer les modifications » pour publier.',
+            'Hero image uploaded. Click "Save changes" to publish.'
+          )
+        );
       } else {
         setNewMedia((prev) => ({
           ...prev,
           src: uploadedUrl,
           label: prev.label || file.name.replace(/\.[^.]+$/, '').slice(0, 60),
         }));
-        notify('Image importée ! Cliquez sur « + Ajouter » pour l’enregistrer dans la médiathèque.');
+        notify(
+          tr(
+            locale,
+            'Image importée ! Cliquez sur « + Ajouter » pour l’enregistrer dans la médiathèque.',
+            'Image uploaded! Click "+ Add" to save it to the media library.'
+          )
+        );
       }
     } catch (err) {
       fail(err);
@@ -441,7 +585,7 @@ export function BackOfficeView({
       await saveSiteSettingsToDb(next);
       setDraftSettings(next);
       onSettingsChanged(next);
-      notify('Paramètres du site enregistrés dans Firestore.');
+      notify(tr(locale, 'Paramètres du site enregistrés dans Firestore.', 'Site settings saved to Firestore.'));
     } catch (err) {
       fail(err);
     }
@@ -450,11 +594,63 @@ export function BackOfficeView({
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct) return;
+    if (!editingProduct.name.fr.trim() && !editingProduct.name.en.trim()) {
+      setErrorMsg(tr(locale, 'Veuillez saisir au moins un nom de produit.', 'Please enter a product name.'));
+      return;
+    }
+    if (!Number.isFinite(editingProduct.priceEur) || editingProduct.priceEur < 1) {
+      setErrorMsg(tr(locale, 'Le prix EUR doit être supérieur ou égal à 1 €.', 'EUR price must be at least €1.'));
+      return;
+    }
+    if (
+      editingProduct.salePriceEur !== null &&
+      editingProduct.salePriceEur !== undefined &&
+      editingProduct.salePriceEur >= editingProduct.priceEur
+    ) {
+      setErrorMsg(
+        tr(
+          locale,
+          'Le prix promotionnel doit être strictement inférieur au prix normal.',
+          'Sale price must be strictly lower than the regular price.'
+        )
+      );
+      return;
+    }
     try {
+      const baseNameFr = editingProduct.name.fr.trim() || editingProduct.name.en.trim();
+      const baseNameEn = editingProduct.name.en.trim() || baseNameFr;
       const prepared: Product = {
         ...editingProduct,
-        id: editingProduct.id || slugify(editingProduct.name.fr),
-        slug: slugify(editingProduct.slug || editingProduct.name.fr),
+        id: editingProduct.id || slugify(baseNameFr),
+        slug: slugify(editingProduct.slug || baseNameFr),
+        name: { fr: baseNameFr, en: baseNameEn },
+        subtitle: {
+          fr: editingProduct.subtitle.fr.trim() || editingProduct.subtitle.en.trim(),
+          en: editingProduct.subtitle.en.trim() || editingProduct.subtitle.fr.trim(),
+        },
+        description: {
+          fr: editingProduct.description.fr.trim() || editingProduct.description.en.trim(),
+          en: editingProduct.description.en.trim() || editingProduct.description.fr.trim(),
+        },
+        material: {
+          fr: editingProduct.material.fr.trim() || editingProduct.material.en.trim(),
+          en: editingProduct.material.en.trim() || editingProduct.material.fr.trim(),
+        },
+        construction: {
+          fr: editingProduct.construction.fr.trim() || editingProduct.construction.en.trim(),
+          en: editingProduct.construction.en.trim() || editingProduct.construction.fr.trim(),
+        },
+        originNote: {
+          fr: editingProduct.originNote.fr.trim() || editingProduct.originNote.en.trim(),
+          en: editingProduct.originNote.en.trim() || editingProduct.originNote.fr.trim(),
+        },
+        tag:
+          editingProduct.tag?.fr.trim() || editingProduct.tag?.en.trim()
+            ? {
+                fr: editingProduct.tag.fr.trim() || editingProduct.tag.en.trim(),
+                en: editingProduct.tag.en.trim() || editingProduct.tag.fr.trim(),
+              }
+            : undefined,
       };
       await upsertProductInDb(prepared);
       const exists = products.some((p) => p.id === prepared.id);
@@ -463,7 +659,7 @@ export function BackOfficeView({
         : [prepared, ...products];
       onProductsChanged(next);
       setEditingProduct(null);
-      notify('Produit sauvegardé dans Firestore.');
+      notify(tr(locale, 'Produit sauvegardé dans Firestore.', 'Product saved to Firestore.'));
     } catch (err) {
       fail(err);
     }
@@ -473,7 +669,7 @@ export function BackOfficeView({
     try {
       await deleteProductInDb(id);
       onProductsChanged(products.filter((p) => p.id !== id));
-      notify('Produit supprimé.');
+      notify(tr(locale, 'Produit supprimé.', 'Product deleted.'));
     } catch (err) {
       fail(err);
     }
@@ -501,11 +697,13 @@ export function BackOfficeView({
   const handleExportCatalogCsv = () => {
     downloadCsvFile(
       `astrani-catalogue-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['SKU', 'Nom FR', 'Catégorie', 'Collection', 'Genre', 'Prix EUR', 'Promo EUR', 'Stock'],
+      locale === 'fr'
+        ? ['SKU', 'Nom', 'Catégorie', 'Collection', 'Genre', 'Prix EUR', 'Promo EUR', 'Stock']
+        : ['SKU', 'Name', 'Category', 'Collection', 'Gender', 'Price EUR', 'Sale EUR', 'Stock'],
       products.map((p) => [
         p.sku,
-        p.name.fr,
-        getCategoryLabel(p.category, 'fr', draftSettings.categories),
+        p.name[locale] || p.name.fr,
+        getCategoryLabel(p.category, locale, draftSettings.categories),
         p.collection,
         p.gender,
         p.priceEur,
@@ -513,13 +711,15 @@ export function BackOfficeView({
         p.stock,
       ])
     );
-    notify('Catalogue exporté en CSV.');
+    notify(tr(locale, 'Catalogue exporté en CSV.', 'Catalog exported as CSV.'));
   };
 
   const handleExportOrdersCsv = () => {
     downloadCsvFile(
       `astrani-commandes-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Référence', 'Date', 'Client', 'Email', 'Téléphone', 'Ville', 'Pays', 'Sous-total EUR', 'Remise EUR', 'Code promo', 'Livraison EUR', 'Total EUR', 'Devise', 'Paiement', 'Statut', 'Suivi'],
+      locale === 'fr'
+        ? ['Référence', 'Date', 'Client', 'Email', 'Téléphone', 'Ville', 'Pays', 'Sous-total EUR', 'Remise EUR', 'Code promo', 'Livraison EUR', 'Total EUR', 'Devise', 'Paiement', 'Statut', 'Suivi']
+        : ['Reference', 'Date', 'Customer', 'Email', 'Phone', 'City', 'Country', 'Subtotal EUR', 'Discount EUR', 'Promo Code', 'Shipping EUR', 'Total EUR', 'Currency', 'Payment', 'Status', 'Tracking'],
       orders.map((o) => [
         o.reference,
         o.createdAt.slice(0, 10),
@@ -535,30 +735,48 @@ export function BackOfficeView({
         o.totalEur,
         o.currency,
         o.paymentMethod,
-        ORDER_STATUS_LABELS[o.status].fr,
+        ORDER_STATUS_LABELS[o.status][locale],
         o.trackingCode,
       ])
     );
-    notify('Commandes exportées en CSV.');
+    notify(tr(locale, 'Commandes exportées en CSV.', 'Orders exported as CSV.'));
   };
 
   const handleOrderStatus = async (order: OrderRecord, status: OrderStatus) => {
     try {
-      await updateOrderStatusInDb(order, status, `Statut mis à jour : ${ORDER_STATUS_LABELS[status].fr}`);
+      await updateOrderStatusInDb(
+        order,
+        status,
+        tr(
+          locale,
+          `Statut mis à jour : ${ORDER_STATUS_LABELS[status].fr}`,
+          `Status updated: ${ORDER_STATUS_LABELS[status].en}`
+        )
+      );
       const prevCommitted = ['paid', 'preparing', 'shipped', 'delivered'].includes(order.status);
       const nextCommitted = ['paid', 'preparing', 'shipped', 'delivered'].includes(status);
       let stockNote = '';
       if (!prevCommitted && nextCommitted) {
-        const updatedProducts = await adjustStockForOrderInDb(order, -1, products);
+        const { products: updatedProducts, failedCount } = await adjustStockForOrderInDb(order, -1, products);
         onProductsChanged(updatedProducts);
-        stockNote = ' (stock décrémenté)';
+        stockNote = failedCount > 0
+          ? tr(locale, ` (stock ajusté, ${failedCount} erreur(s))`, ` (stock adjusted, ${failedCount} error(s))`)
+          : tr(locale, ' (stock décrémenté)', ' (stock deducted)');
       } else if (prevCommitted && status === 'cancelled') {
-        const updatedProducts = await adjustStockForOrderInDb(order, 1, products);
+        const { products: updatedProducts, failedCount } = await adjustStockForOrderInDb(order, 1, products);
         onProductsChanged(updatedProducts);
-        stockNote = ' (stock réintégré)';
+        stockNote = failedCount > 0
+          ? tr(locale, ` (stock réintégré, ${failedCount} erreur(s))`, ` (stock restored, ${failedCount} error(s))`)
+          : tr(locale, ' (stock réintégré)', ' (stock restored)');
       }
       await loadAdminData();
-      notify(`Commande ${order.reference} passée en « ${ORDER_STATUS_LABELS[status].fr} »${stockNote}.`);
+      notify(
+        tr(
+          locale,
+          `Commande ${order.reference} passée en « ${ORDER_STATUS_LABELS[status].fr} »${stockNote}.`,
+          `Order ${order.reference} updated to "${ORDER_STATUS_LABELS[status].en}"${stockNote}.`
+        )
+      );
     } catch (err) {
       fail(err);
     }
@@ -574,7 +792,9 @@ export function BackOfficeView({
       setReturnsList((prev) =>
         prev.map((r) => (r.id === ret.id ? { ...r, status, adminNotes } : r))
       );
-      notify(`Retour ${ret.orderReference} mis à jour.`);
+      notify(
+        tr(locale, `Retour ${ret.orderReference} mis à jour.`, `Return ${ret.orderReference} updated.`)
+      );
     } catch (err) {
       fail(err);
     }
@@ -582,9 +802,22 @@ export function BackOfficeView({
 
   const handleCreatePromo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPromo.code.trim()) return;
+    const code = newPromo.code.trim().toUpperCase();
+    if (!PROMO_CODE_REGEX.test(code)) {
+      setErrorMsg(
+        tr(
+          locale,
+          'Le code promo doit contenir 2 à 40 caractères (lettres A-Z, chiffres, - ou _).',
+          'Promo code must be 2–40 characters (A-Z, digits, - or _).'
+        )
+      );
+      return;
+    }
+    if (!Number.isFinite(newPromo.value) || newPromo.value <= 0) {
+      setErrorMsg(tr(locale, 'La valeur de remise doit être positive.', 'Discount value must be positive.'));
+      return;
+    }
     try {
-      const code = newPromo.code.trim().toUpperCase();
       await savePromoCodeToDb({ ...newPromo, id: code, code });
       await loadAdminData();
       setNewPromo({
@@ -597,7 +830,23 @@ export function BackOfficeView({
         expiryDate: '2027-12-31',
         isActive: true,
       });
-      notify(`Code promo ${code} enregistré.`);
+      notify(tr(locale, `Code promo ${code} enregistré.`, `Promo code ${code} saved.`));
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const handleTogglePromo = async (pc: PromoCode) => {
+    try {
+      await savePromoCodeToDb({ ...pc, isActive: !pc.isActive });
+      await loadAdminData();
+      notify(
+        tr(
+          locale,
+          `Code promo ${pc.code} ${!pc.isActive ? 'activé' : 'désactivé'}.`,
+          `Promo code ${pc.code} ${!pc.isActive ? 'enabled' : 'disabled'}.`
+        )
+      );
     } catch (err) {
       fail(err);
     }
@@ -605,15 +854,17 @@ export function BackOfficeView({
 
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCampaign.titleFr.trim()) return;
+    const titleFr = newCampaign.titleFr.trim();
+    const titleEn = newCampaign.titleEn.trim() || titleFr;
+    if (!titleFr) return;
     try {
-      const id = slugify(newCampaign.titleFr);
+      const id = slugify(titleFr);
       await savePromotionToDb({
         id,
         slug: id,
-        title: { fr: newCampaign.titleFr, en: newCampaign.titleEn || newCampaign.titleFr },
-        description: { fr: newCampaign.descFr, en: newCampaign.descFr },
-        badge: { fr: newCampaign.badgeFr, en: newCampaign.badgeFr },
+        title: { fr: titleFr, en: titleEn },
+        description: { fr: newCampaign.descFr.trim(), en: newCampaign.descEn.trim() || newCampaign.descFr.trim() },
+        badge: { fr: newCampaign.badgeFr.trim() || 'Offre limitée', en: newCampaign.badgeEn.trim() || newCampaign.badgeFr.trim() || 'Limited offer' },
         promoCode: newCampaign.promoCode.trim().toUpperCase() || null,
         imageUrl: newCampaign.imageUrl || '/src/assets/brand/hero-134A0573.jpg',
         endDate: newCampaign.endDate || null,
@@ -624,12 +875,30 @@ export function BackOfficeView({
         titleFr: '',
         titleEn: '',
         descFr: '',
+        descEn: '',
         badgeFr: 'Offre limitée',
+        badgeEn: 'Limited offer',
         promoCode: '',
         imageUrl: '/src/assets/brand/hero-134A0573.jpg',
         endDate: '2027-06-30',
       });
-      notify('Campagne promotionnelle créée.');
+      notify(tr(locale, 'Campagne promotionnelle créée.', 'Promotion campaign created.'));
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  const handleToggleCampaign = async (camp: PromotionCampaign) => {
+    try {
+      await savePromotionToDb({ ...camp, isActive: !camp.isActive });
+      await loadAdminData();
+      notify(
+        tr(
+          locale,
+          `Campagne ${!camp.isActive ? 'activée' : 'masquée'}.`,
+          `Campaign ${!camp.isActive ? 'activated' : 'hidden'}.`
+        )
+      );
     } catch (err) {
       fail(err);
     }
@@ -638,17 +907,43 @@ export function BackOfficeView({
   const handleCopyNewsletterCsv = () => {
     const csv = ['email,locale,date', ...subscribers.map((s) => `${s.email},${s.locale},${s.createdAt}`)].join('\n');
     navigator.clipboard?.writeText(csv).catch(() => {});
-    notify('Liste des abonnés copiée au format CSV.');
+    notify(tr(locale, 'Liste des abonnés copiée au format CSV.', 'Subscribers list copied as CSV.'));
   };
 
   const handleSavePage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPage) return;
+    if (!editingPage.slug.trim()) {
+      setErrorMsg(tr(locale, 'Le slug URL est requis.', 'URL slug is required.'));
+      return;
+    }
     try {
-      await saveCmsPageToDb(editingPage);
+      const normalizedPage: CmsPage = {
+        ...editingPage,
+        title: {
+          fr: editingPage.title.fr.trim() || editingPage.title.en.trim(),
+          en: editingPage.title.en.trim() || editingPage.title.fr.trim(),
+        },
+        subtitle: {
+          fr: editingPage.subtitle.fr.trim() || editingPage.subtitle.en.trim(),
+          en: editingPage.subtitle.en.trim() || editingPage.subtitle.fr.trim(),
+        },
+        sections: editingPage.sections.map((s) => ({
+          heading: {
+            fr: s.heading.fr.trim() || s.heading.en.trim(),
+            en: s.heading.en.trim() || s.heading.fr.trim(),
+          },
+          body: {
+            fr: s.body.fr.trim() || s.body.en.trim(),
+            en: s.body.en.trim() || s.body.fr.trim(),
+          },
+        })),
+      };
+      await saveCmsPageToDb(normalizedPage);
       await loadAdminData();
       setEditingPage(null);
-      notify('Page CMS enregistrée.');
+      setEditingPageIsExisting(false);
+      notify(tr(locale, 'Page CMS enregistrée.', 'CMS page saved.'));
     } catch (err) {
       fail(err);
     }
@@ -686,7 +981,9 @@ export function BackOfficeView({
         {/* Sidebar */}
         <aside className="lg:w-64 shrink-0">
           <div className="flex items-center justify-between lg:hidden mb-3">
-            <span className="font-display text-[22px] text-[#38251A]">Espace Gestion</span>
+            <span className="font-display text-[22px] text-[#38251A]">
+              {tr(locale, 'Espace Gestion', 'Back-Office')}
+            </span>
             <button
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
@@ -700,12 +997,32 @@ export function BackOfficeView({
               mobileNavOpen ? 'block' : 'hidden'
             } lg:block bg-[#38251A] text-[#FAF6EE] rounded-3xl p-4 space-y-1 shadow-md sticky top-24`}
           >
-            <div className="px-3 py-3 border-b border-white/10 mb-2">
-              <p className="text-[10.5px] uppercase tracking-[0.18em] text-[#D9B24C] font-semibold">
-                Maison Astrani
-              </p>
-              <p className="font-display text-[22px] leading-tight">Back-Office</p>
-              <p className="text-[11.5px] text-[#D6C9B8] truncate mt-0.5">{user.email}</p>
+            <div className="px-3 py-3 border-b border-white/10 mb-2 space-y-2">
+              <div>
+                <p className="text-[10.5px] uppercase tracking-[0.18em] text-[#D9B24C] font-semibold">
+                  Maison Astrani
+                </p>
+                <p className="font-display text-[22px] leading-tight">Back-Office</p>
+                <p className="text-[11.5px] text-[#D6C9B8] truncate mt-0.5">{user.email}</p>
+              </div>
+              {onLocaleChange && (
+                <div className="inline-flex rounded-full bg-white/10 p-0.5 text-[11px] font-semibold">
+                  {(['fr', 'en'] as Locale[]).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => onLocaleChange(l)}
+                      className={`px-3 py-1 rounded-full uppercase transition-colors cursor-pointer ${
+                        locale === l
+                          ? 'bg-[#FAF6EE] text-[#38251A]'
+                          : 'text-[#E5DACB] hover:text-white'
+                      }`}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -725,7 +1042,7 @@ export function BackOfficeView({
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{tr(locale, item.labelFr, item.labelEn)}</span>
                   {item.id === 'reviews' && pendingReviewsCount > 0 && (
                     <span className="ml-auto px-1.5 py-0.5 rounded-full bg-[#D9B24C] text-[#241913] text-[10px] font-bold">
                       {pendingReviewsCount}
@@ -745,14 +1062,30 @@ export function BackOfficeView({
         {/* Main Workspace */}
         <div className="flex-1 min-w-0 space-y-6">
           {notice && (
-            <div className="rounded-2xl bg-[#EFE8DC] border border-[#965A2B]/30 px-5 py-3 text-[13.5px] text-[#38251A] flex items-center gap-2">
-              <Check className="w-4 h-4 text-[#965A2B]" />
-              <span>{notice}</span>
+            <div className="rounded-2xl bg-[#EFE8DC] border border-[#965A2B]/30 px-5 py-3 text-[13.5px] text-[#38251A] flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <Check className="w-4 h-4 text-[#965A2B] shrink-0" />
+                <span>{notice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="p-1 text-[#63554A] hover:text-[#38251A] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
           {errorMsg && (
-            <div className="rounded-2xl bg-red-50 border border-red-200 px-5 py-3 text-[13.5px] text-red-800">
-              {errorMsg}
+            <div className="rounded-2xl bg-red-50 border border-red-200 px-5 py-3 text-[13.5px] text-red-800 flex items-center justify-between gap-2">
+              <span>{errorMsg}</span>
+              <button
+                type="button"
+                onClick={() => setErrorMsg(null)}
+                className="p-1 text-red-700 hover:text-red-900 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
@@ -761,35 +1094,70 @@ export function BackOfficeView({
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4 bg-cream-soft rounded-3xl border border-transparent p-6">
                 <div>
-                  <h1 className="font-display text-[30px] text-[#38251A]">Tableau de bord</h1>
+                  <h1 className="font-display text-[30px] text-[#38251A]">
+                    {tr(locale, 'Tableau de bord', 'Dashboard')}
+                  </h1>
                   <p className="text-[13.5px] text-[#63554A]">
-                    Données temps réel synchronisées avec Cloud Firestore.
+                    {tr(
+                      locale,
+                      'Données temps réel synchronisées avec Cloud Firestore.',
+                      'Real-time data synced with Cloud Firestore.'
+                    )}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleSeedDatabase}
-                  disabled={seeding}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#965A2B] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#38251A] disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  <Database className="w-4 h-4" />
-                  <span>
-                    {seeding ? 'Initialisation…' : 'Initialiser la base Firestore'}
-                  </span>
-                </button>
+                {!confirmSeed ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmSeed(true)}
+                    disabled={seeding}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#965A2B] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#38251A] disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <Database className="w-4 h-4" />
+                    <span>
+                      {seeding
+                        ? tr(locale, 'Initialisation…', 'Initializing…')
+                        : tr(locale, 'Initialiser la base Firestore', 'Initialize Firestore')}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#FAF6EE] border border-[#965A2B]/30 px-4 py-2.5 text-[12.5px]">
+                    <span className="text-[#38251A] font-medium">
+                      {tr(
+                        locale,
+                        'Réinitialiser le catalogue et paramètres par défaut ?',
+                        'Overwrite catalog and default settings?'
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleSeedDatabase}
+                      disabled={seeding}
+                      className="px-3.5 py-1 rounded-full bg-red-700 text-white font-medium hover:bg-red-800 cursor-pointer"
+                    >
+                      {tr(locale, 'Confirmer', 'Confirm')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSeed(false)}
+                      className="px-3.5 py-1 rounded-full border border-[#38251A]/15 text-[#38251A] cursor-pointer"
+                    >
+                      {tr(locale, 'Annuler', 'Cancel')}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                 {[
                   {
-                    label: 'Chiffre d’affaires',
+                    label: tr(locale, 'Chiffre d’affaires', 'Revenue'),
                     value: formatPrice(totalRevenueEur, currency, locale, settings.currencyRates),
                   },
-                  { label: 'Commandes', value: String(orders.length) },
-                  { label: 'Produits actifs', value: String(products.length) },
-                  { label: 'Avis à modérer', value: String(pendingReviewsCount) },
-                  { label: 'Retours en attente', value: String(openReturnsCount) },
-                  { label: 'Abonnés newsletter', value: String(subscribers.length) },
+                  { label: tr(locale, 'Commandes', 'Orders'), value: String(orders.length) },
+                  { label: tr(locale, 'Produits actifs', 'Active products'), value: String(products.length) },
+                  { label: tr(locale, 'Avis à modérer', 'Reviews pending'), value: String(pendingReviewsCount) },
+                  { label: tr(locale, 'Retours en attente', 'Open returns'), value: String(openReturnsCount) },
+                  { label: tr(locale, 'Abonnés newsletter', 'Newsletter subscribers'), value: String(subscribers.length) },
                 ].map((kpi) => (
                   <div
                     key={kpi.label}
@@ -804,11 +1172,15 @@ export function BackOfficeView({
               </div>
 
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
-                <h2 className="font-display text-[22px] text-[#38251A]">Dernières commandes</h2>
+                <h2 className="font-display text-[22px] text-[#38251A]">
+                  {tr(locale, 'Dernières commandes', 'Latest orders')}
+                </h2>
                 {loadingData ? (
-                  <p className="text-[13px] text-[#63554A]">Chargement…</p>
+                  <p className="text-[13px] text-[#63554A]">{tr(locale, 'Chargement…', 'Loading…')}</p>
                 ) : orders.length === 0 ? (
-                  <p className="text-[13px] text-[#63554A]">Aucune commande enregistrée.</p>
+                  <p className="text-[13px] text-[#63554A]">
+                    {tr(locale, 'Aucune commande enregistrée.', 'No orders recorded yet.')}
+                  </p>
                 ) : (
                   <div className="divide-y divide-[#38251A]/8 text-[13.5px]">
                     {orders.slice(0, 6).map((ord) => (
@@ -855,18 +1227,22 @@ export function BackOfficeView({
             <div className="space-y-6">
               <div>
                 <h1 className="font-display text-[30px] text-[#38251A]">
-                  Vitrine, Collection, Marque & Footer
+                  {tr(locale, 'Vitrine, Collection, Marque & Footer', 'Showcase, Collection, Brand & Footer')}
                 </h1>
                 <p className="text-[13px] text-[#63554A]">
-                  Éditez tous les textes bilingues (FR/EN), images et sélections produits affichés sur la boutique.
+                  {tr(
+                    locale,
+                    'Éditez tous les textes bilingues (FR/EN), images et sélections produits affichés sur la boutique.',
+                    'Edit all bilingual (FR/EN) text, images, and product selections displayed on the storefront.'
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {([
-                  ['home', 'Accueil (Vitrine)'],
-                  ['collection', 'Page Collection'],
-                  ['brand', 'Page La Marque'],
-                  ['footer', 'Pied de page (Footer)'],
+                  ['home', tr(locale, 'Accueil (Vitrine)', 'Home (Showcase)')],
+                  ['collection', tr(locale, 'Page Collection', 'Collection Page')],
+                  ['brand', tr(locale, 'Page La Marque', 'Brand Page')],
+                  ['footer', tr(locale, 'Pied de page (Footer)', 'Footer')],
                 ] as [typeof contentTab, string][]).map(([id, label]) => (
                   <button
                     key={id}
@@ -884,31 +1260,38 @@ export function BackOfficeView({
               </div>
               {contentTab === 'home' && (
                 <HomeShowcaseEditor
+                  locale={locale}
                   settings={draftSettings}
                   products={products}
-                  allMedia={getAllMediaOptions(draftSettings)}
+                  allMedia={allMediaOptions}
+                  onUploadImage={uploadHelper}
                   onChange={(homeShowcase) => setDraftSettings({ ...draftSettings, homeShowcase })}
                   onSave={() => handleSaveSettings()}
                 />
               )}
               {contentTab === 'collection' && (
                 <CollectionPageEditor
+                  locale={locale}
                   config={draftSettings.collectionPage || DEFAULT_SITE_SETTINGS.collectionPage!}
-                  allMedia={getAllMediaOptions(draftSettings)}
+                  allMedia={allMediaOptions}
+                  onUploadImage={uploadHelper}
                   onChange={(collectionPage) => setDraftSettings({ ...draftSettings, collectionPage })}
                   onSave={() => handleSaveSettings()}
                 />
               )}
               {contentTab === 'brand' && (
                 <BrandPageEditor
+                  locale={locale}
                   config={draftSettings.brandPage || DEFAULT_SITE_SETTINGS.brandPage!}
-                  allMedia={getAllMediaOptions(draftSettings)}
+                  allMedia={allMediaOptions}
+                  onUploadImage={uploadHelper}
                   onChange={(brandPage) => setDraftSettings({ ...draftSettings, brandPage })}
                   onSave={() => handleSaveSettings()}
                 />
               )}
               {contentTab === 'footer' && (
                 <FooterEditor
+                  locale={locale}
                   config={draftSettings.footerConfig || DEFAULT_SITE_SETTINGS.footerConfig!}
                   onChange={(footerConfig) => setDraftSettings({ ...draftSettings, footerConfig })}
                   onSave={() => handleSaveSettings()}
@@ -921,12 +1304,19 @@ export function BackOfficeView({
           {section === 'cookies' && (
             <div className="space-y-6">
               <div>
-                <h1 className="font-display text-[30px] text-[#38251A]">Cookies & RGPD</h1>
+                <h1 className="font-display text-[30px] text-[#38251A]">
+                  {tr(locale, 'Cookies & RGPD', 'Cookies & GDPR')}
+                </h1>
                 <p className="text-[13px] text-[#63554A]">
-                  Personnalisez le bandeau affiché à la première visite et la fenêtre de préférences cookies.
+                  {tr(
+                    locale,
+                    'Personnalisez le bandeau affiché à la première visite et la fenêtre de préférences cookies.',
+                    'Customize the first-visit banner and cookie preferences modal.'
+                  )}
                 </p>
               </div>
               <CookieConfigEditor
+                locale={locale}
                 config={draftSettings.cookieConfig || DEFAULT_SITE_SETTINGS.cookieConfig!}
                 onChange={(cookieConfig) => setDraftSettings({ ...draftSettings, cookieConfig })}
                 onSave={() => handleSaveSettings()}
@@ -948,7 +1338,7 @@ export function BackOfficeView({
                 try {
                   await deleteUserProfileForAdmin(uid);
                   setUsersList((prev) => prev.filter((u) => u.uid !== uid));
-                  notify('Profil utilisateur supprimé.');
+                  notify(tr(locale, 'Profil utilisateur supprimé.', 'User profile deleted.'));
                 } catch (err) {
                   fail(err);
                 }
@@ -957,7 +1347,7 @@ export function BackOfficeView({
                 try {
                   await addAdminInDb(uid, email);
                   await loadAdminData();
-                  notify(`Administrateur ajouté : ${email}`);
+                  notify(tr(locale, `Administrateur ajouté : ${email}`, `Administrator added: ${email}`));
                 } catch (err) {
                   fail(err);
                 }
@@ -966,7 +1356,7 @@ export function BackOfficeView({
                 try {
                   await removeAdminInDb(uid);
                   await loadAdminData();
-                  notify('Droits administrateur révoqués.');
+                  notify(tr(locale, 'Droits administrateur révoqués.', 'Administrator privileges revoked.'));
                 } catch (err) {
                   fail(err);
                 }
@@ -983,9 +1373,15 @@ export function BackOfficeView({
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h1 className="font-display text-[30px] text-[#38251A]">Catalogue & Stocks</h1>
+                    <h1 className="font-display text-[30px] text-[#38251A]">
+                      {tr(locale, 'Catalogue & Stocks', 'Catalog & Stock')}
+                    </h1>
                     <p className="text-[13px] text-[#63554A]">
-                      {products.length} modèles chargés depuis la collection ASTRANI.
+                      {tr(
+                        locale,
+                        `${products.length} modèles chargés depuis la collection ASTRANI.`,
+                        `${products.length} models loaded from the ASTRANI collection.`
+                      )}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -995,7 +1391,7 @@ export function BackOfficeView({
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-[#38251A]/15 text-[#38251A] text-[13px] font-medium hover:bg-[#EFE8DC] cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
-                      <span>Export CSV</span>
+                      <span>{tr(locale, 'Export CSV', 'Export CSV')}</span>
                     </button>
                     <button
                       type="button"
@@ -1005,7 +1401,9 @@ export function BackOfficeView({
                     >
                       <Database className="w-4 h-4" />
                       <span>
-                        {syncingPrices ? 'Mise à jour…' : 'Appliquer les prix réels'}
+                        {syncingPrices
+                          ? tr(locale, 'Mise à jour…', 'Updating…')
+                          : tr(locale, 'Appliquer les prix réels', 'Apply default prices')}
                       </span>
                     </button>
                     <button
@@ -1014,7 +1412,7 @@ export function BackOfficeView({
                       className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#EFE8DC] text-[#38251A] text-[13px] font-medium hover:bg-[#E4D9C7] cursor-pointer"
                     >
                       <ImageIcon className="w-4 h-4" />
-                      <span>Galerie du dépôt</span>
+                      <span>{tr(locale, 'Galerie du dépôt', 'Media library')}</span>
                     </button>
                     <button
                       type="button"
@@ -1022,7 +1420,7 @@ export function BackOfficeView({
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>Nouveau produit</span>
+                      <span>{tr(locale, 'Nouveau produit', 'New product')}</span>
                     </button>
                   </div>
                 </div>
@@ -1031,10 +1429,10 @@ export function BackOfficeView({
                 <div className="flex flex-wrap items-center gap-2">
                   {(
                     [
-                      ['all', `Tout (${products.length})`],
-                      ['homme', `Homme (${products.filter((p) => p.gender === 'homme').length})`],
-                      ['femme', `Femme (${products.filter((p) => p.gender === 'femme').length})`],
-                      ['unisex', `Mixte (${products.filter((p) => p.gender === 'unisex').length})`],
+                      ['all', `${tr(locale, 'Tout', 'All')} (${products.length})`],
+                      ['homme', `${tr(locale, 'Homme', 'Men')} (${products.filter((p) => p.gender === 'homme').length})`],
+                      ['femme', `${tr(locale, 'Femme', 'Women')} (${products.filter((p) => p.gender === 'femme').length})`],
+                      ['unisex', `${tr(locale, 'Mixte', 'Unisex')} (${products.filter((p) => p.gender === 'unisex').length})`],
                     ] as ['all' | Product['gender'], string][]
                   ).map(([val, label]) => (
                     <button
@@ -1058,7 +1456,9 @@ export function BackOfficeView({
                     className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-5"
                   >
                     <div className="flex items-center justify-between">
-                      <h2 className="font-display text-[22px] text-[#38251A]">Éditer le modèle</h2>
+                      <h2 className="font-display text-[22px] text-[#38251A]">
+                        {tr(locale, 'Éditer le modèle', 'Edit product')}
+                      </h2>
                       <button
                         type="button"
                         onClick={() => setEditingProduct(null)}
@@ -1075,18 +1475,20 @@ export function BackOfficeView({
                           {editingProduct.image ? (
                             <img
                               src={editingProduct.image}
-                              alt={editingProduct.name.fr || 'Aperçu'}
+                              alt={editingProduct.name[locale] || editingProduct.name.fr || 'Preview'}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#63554A] text-[11px]">
-                              Aucune
+                              {tr(locale, 'Aucune', 'None')}
                             </div>
                           )}
                         </div>
                         <div className="text-[12px] text-[#63554A] space-y-1.5">
-                          <p className="font-medium text-[#38251A]">Photo principale (studio)</p>
+                          <p className="font-medium text-[#38251A]">
+                            {tr(locale, 'Photo principale (studio)', 'Main photo (studio)')}
+                          </p>
                           <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[12px] font-medium hover:bg-[#965A2B] transition-colors cursor-pointer">
                             {uploadingSlot === 'image' ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1094,7 +1496,9 @@ export function BackOfficeView({
                               <Upload className="w-3.5 h-3.5" />
                             )}
                             <span>
-                              {uploadingSlot === 'image' ? 'Envoi…' : 'Importer depuis l’appareil'}
+                              {uploadingSlot === 'image'
+                                ? tr(locale, 'Envoi…', 'Uploading…')
+                                : tr(locale, 'Importer depuis l’appareil', 'Upload from device')}
                             </span>
                             <input
                               type="file"
@@ -1119,18 +1523,20 @@ export function BackOfficeView({
                           {editingProduct.lifestyleImage ? (
                             <img
                               src={editingProduct.lifestyleImage}
-                              alt="Portée"
+                              alt="Lifestyle"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-[#63554A] text-[11px] text-center px-1">
-                              Optionnelle
+                              {tr(locale, 'Optionnelle', 'Optional')}
                             </div>
                           )}
                         </div>
                         <div className="text-[12px] text-[#63554A] space-y-1.5">
-                          <p className="font-medium text-[#38251A]">Photo portée / lifestyle</p>
+                          <p className="font-medium text-[#38251A]">
+                            {tr(locale, 'Photo portée / lifestyle', 'Lifestyle / worn photo')}
+                          </p>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#38251A]/20 bg-white text-[#38251A] text-[12px] font-medium hover:bg-[#EFE8DC] transition-colors cursor-pointer">
                               {uploadingSlot === 'lifestyle' ? (
@@ -1139,7 +1545,9 @@ export function BackOfficeView({
                                 <Upload className="w-3.5 h-3.5" />
                               )}
                               <span>
-                                {uploadingSlot === 'lifestyle' ? 'Envoi…' : 'Importer'}
+                                {uploadingSlot === 'lifestyle'
+                                  ? tr(locale, 'Envoi…', 'Uploading…')
+                                  : tr(locale, 'Importer', 'Upload')}
                               </span>
                               <input
                                 type="file"
@@ -1161,7 +1569,7 @@ export function BackOfficeView({
                                 }
                                 className="px-2.5 py-1.5 rounded-full text-[11.5px] text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
                               >
-                                Retirer
+                                {tr(locale, 'Retirer', 'Remove')}
                               </button>
                             )}
                           </div>
@@ -1175,7 +1583,7 @@ export function BackOfficeView({
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-[13px]">
                       <input
                         required
-                        placeholder="Nom (FR)"
+                        placeholder={tr(locale, 'Nom (FR)', 'Name (FR)')}
                         value={editingProduct.name.fr}
                         onChange={(e) =>
                           setEditingProduct({
@@ -1186,7 +1594,7 @@ export function BackOfficeView({
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                       />
                       <input
-                        placeholder="Nom (EN)"
+                        placeholder={tr(locale, 'Nom (EN)', 'Name (EN)')}
                         value={editingProduct.name.en}
                         onChange={(e) =>
                           setEditingProduct({
@@ -1205,6 +1613,36 @@ export function BackOfficeView({
                         }
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono"
                       />
+                      <input
+                        placeholder={tr(locale, 'Sous-titre (FR)', 'Subtitle (FR)')}
+                        value={editingProduct.subtitle.fr}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            subtitle: { ...editingProduct.subtitle, fr: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Sous-titre (EN)', 'Subtitle (EN)')}
+                        value={editingProduct.subtitle.en}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            subtitle: { ...editingProduct.subtitle, en: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Collection', 'Collection')}
+                        value={editingProduct.collection}
+                        onChange={(e) =>
+                          setEditingProduct({ ...editingProduct, collection: e.target.value })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
                       <select
                         value={editingProduct.category}
                         onChange={(e) =>
@@ -1216,10 +1654,13 @@ export function BackOfficeView({
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                       >
                         {(draftSettings.categories && draftSettings.categories.length > 0
-                          ? draftSettings.categories.map((c) => ({ id: c.id, label: c.label.fr }))
+                          ? draftSettings.categories.map((c) => ({
+                              id: c.id,
+                              label: c.label[locale] || c.label.fr,
+                            }))
                           : Object.keys(CATEGORY_LABELS).map((cat) => ({
                               id: cat,
-                              label: CATEGORY_LABELS[cat].fr,
+                              label: CATEGORY_LABELS[cat][locale] || CATEGORY_LABELS[cat].fr,
                             }))
                         ).map((cat) => (
                           <option key={cat.id} value={cat.id}>
@@ -1237,14 +1678,25 @@ export function BackOfficeView({
                         }
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                       >
-                        <option value="homme">Homme</option>
-                        <option value="femme">Femme</option>
-                        <option value="unisex">Mixte</option>
+                        <option value="homme">{tr(locale, 'Homme', 'Men')}</option>
+                        <option value="femme">{tr(locale, 'Femme', 'Women')}</option>
+                        <option value="unisex">{tr(locale, 'Mixte', 'Unisex')}</option>
                       </select>
+                      <label className="flex items-center gap-2 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editingProduct.featured}
+                          onChange={(e) =>
+                            setEditingProduct({ ...editingProduct, featured: e.target.checked })
+                          }
+                          className="accent-[#965A2B]"
+                        />
+                        <span>{tr(locale, 'Produit vedette (Featured)', 'Featured product')}</span>
+                      </label>
                       <input
                         type="number"
                         min={1}
-                        placeholder="Prix EUR"
+                        placeholder={tr(locale, 'Prix EUR', 'Price EUR')}
                         value={editingProduct.priceEur}
                         onChange={(e) =>
                           setEditingProduct({ ...editingProduct, priceEur: Number(e.target.value) })
@@ -1254,7 +1706,7 @@ export function BackOfficeView({
                       <input
                         type="number"
                         min={0}
-                        placeholder="Prix promo EUR (optionnel)"
+                        placeholder={tr(locale, 'Prix promo EUR (optionnel)', 'Sale price EUR (optional)')}
                         value={editingProduct.salePriceEur ?? ''}
                         onChange={(e) =>
                           setEditingProduct({
@@ -1275,30 +1727,122 @@ export function BackOfficeView({
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                       />
                       <input
-                        placeholder="URL photo studio"
-                        value={editingProduct.image || ''}
+                        placeholder={tr(locale, 'Badge / Tag (FR, ex: Édition limitée)', 'Badge / Tag (FR)')}
+                        value={editingProduct.tag?.fr || ''}
                         onChange={(e) =>
-                          setEditingProduct({ ...editingProduct, image: e.target.value })
+                          setEditingProduct({
+                            ...editingProduct,
+                            tag: { fr: e.target.value, en: editingProduct.tag?.en || '' },
+                          })
                         }
                         className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                       />
                       <input
-                        placeholder="URL photo portée / lifestyle"
+                        placeholder={tr(locale, 'Badge / Tag (EN, ex: Limited edition)', 'Badge / Tag (EN)')}
+                        value={editingProduct.tag?.en || ''}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            tag: { fr: editingProduct.tag?.fr || '', en: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Matière (FR)', 'Material (FR)')}
+                        value={editingProduct.material.fr}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            material: { ...editingProduct.material, fr: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Matière (EN)', 'Material (EN)')}
+                        value={editingProduct.material.en}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            material: { ...editingProduct.material, en: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Montage / Construction (FR)', 'Construction (FR)')}
+                        value={editingProduct.construction.fr}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            construction: { ...editingProduct.construction, fr: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Montage / Construction (EN)', 'Construction (EN)')}
+                        value={editingProduct.construction.en}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            construction: { ...editingProduct.construction, en: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Origine (FR)', 'Origin note (FR)')}
+                        value={editingProduct.originNote.fr}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            originNote: { ...editingProduct.originNote, fr: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'Origine (EN)', 'Origin note (EN)')}
+                        value={editingProduct.originNote.en}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            originNote: { ...editingProduct.originNote, en: e.target.value },
+                          })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                      />
+                      <input
+                        placeholder={tr(locale, 'URL photo studio', 'Studio photo URL')}
+                        value={editingProduct.image || ''}
+                        onChange={(e) =>
+                          setEditingProduct({ ...editingProduct, image: e.target.value })
+                        }
+                        className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono text-[12px]"
+                      />
+                      <input
+                        placeholder={tr(locale, 'URL photo portée / lifestyle', 'Lifestyle photo URL')}
                         value={editingProduct.lifestyleImage || ''}
                         onChange={(e) =>
                           setEditingProduct({ ...editingProduct, lifestyleImage: e.target.value })
                         }
-                        className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                        className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono text-[12px]"
                       />
                     </div>
 
-                    {/* Visual Media Picker from Repository */}
+                    {/* Visual Media Picker (custom uploads + repository) */}
                     <div className="space-y-2">
                       <p className="text-[12px] font-medium text-[#38251A]">
-                        Choisir rapidement une photo principale du dépôt :
+                        {tr(
+                          locale,
+                          'Choisir rapidement une photo principale (vos imports + dépôt) :',
+                          'Quick-pick a main photo (your uploads + repository):'
+                        )}
                       </p>
-                      <div className="flex flex-wrap gap-2">
-                        {REPOSITORY_MEDIA_LIBRARY.filter((m) => m.group !== 'marque').map((asset) => {
+                      <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto">
+                        {allMediaOptions.map((asset) => {
                           const selected = editingProduct.image === asset.src;
                           return (
                             <button
@@ -1326,36 +1870,46 @@ export function BackOfficeView({
                       </div>
                     </div>
 
-                    <textarea
-                      rows={3}
-                      placeholder="Description (FR)"
-                      value={editingProduct.description.fr}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          description: {
-                            ...editingProduct.description,
-                            fr: e.target.value,
-                            en: editingProduct.description.en || e.target.value,
-                          },
-                        })
-                      }
-                      className="w-full rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3 text-[13px]"
-                    />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <textarea
+                        rows={3}
+                        placeholder={tr(locale, 'Description (FR)', 'Description (FR)')}
+                        value={editingProduct.description.fr}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            description: { ...editingProduct.description, fr: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3 text-[13px]"
+                      />
+                      <textarea
+                        rows={3}
+                        placeholder={tr(locale, 'Description (EN)', 'Description (EN)')}
+                        value={editingProduct.description.en}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            description: { ...editingProduct.description, en: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3 text-[13px]"
+                      />
+                    </div>
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingProduct(null)}
                         className="px-4 py-2 rounded-full border border-[#38251A]/15 text-[13px] cursor-pointer"
                       >
-                        Annuler
+                        {tr(locale, 'Annuler', 'Cancel')}
                       </button>
                       <button
                         type="submit"
                         className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
                       >
                         <Save className="w-4 h-4" />
-                        Enregistrer
+                        {tr(locale, 'Enregistrer', 'Save')}
                       </button>
                     </div>
                   </form>
@@ -1366,11 +1920,11 @@ export function BackOfficeView({
                     <table className="w-full text-left text-[13px]">
                       <thead className="bg-[#FAF6EE] text-[11.5px] uppercase tracking-wider text-[#63554A]">
                         <tr>
-                          <th className="px-4 py-3 font-medium">Produit</th>
-                          <th className="px-4 py-3 font-medium">Collection</th>
-                          <th className="px-4 py-3 font-medium">Prix</th>
-                          <th className="px-4 py-3 font-medium">Stock</th>
-                          <th className="px-4 py-3 font-medium text-right">Actions</th>
+                          <th className="px-4 py-3 font-medium">{tr(locale, 'Produit', 'Product')}</th>
+                          <th className="px-4 py-3 font-medium">{tr(locale, 'Collection', 'Collection')}</th>
+                          <th className="px-4 py-3 font-medium">{tr(locale, 'Prix', 'Price')}</th>
+                          <th className="px-4 py-3 font-medium">{tr(locale, 'Stock', 'Stock')}</th>
+                          <th className="px-4 py-3 font-medium text-right">{tr(locale, 'Actions', 'Actions')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#38251A]/8">
@@ -1382,7 +1936,7 @@ export function BackOfficeView({
                                   {p.image && (
                                     <img
                                       src={p.image}
-                                      alt={p.name.fr}
+                                      alt={p.name[locale] || p.name.fr}
                                       referrerPolicy="no-referrer"
                                       className="w-full h-full object-cover"
                                     />
@@ -1390,10 +1944,10 @@ export function BackOfficeView({
                                 </div>
                                 <div className="min-w-0">
                                   <p className="font-semibold text-[#38251A] truncate max-w-[260px]">
-                                    {p.name.fr}
+                                    {p.name[locale] || p.name.fr}
                                   </p>
                                   <p className="text-[11px] font-mono text-[#63554A]">
-                                    {p.sku} · {getCategoryLabel(p.category, 'fr', draftSettings.categories)}
+                                    {p.sku} · {getCategoryLabel(p.category, locale, draftSettings.categories)}
                                   </p>
                                 </div>
                               </div>
@@ -1425,11 +1979,11 @@ export function BackOfficeView({
                               </span>
                               {p.stock <= 0 ? (
                                 <span className="ml-2 text-[10.5px] uppercase tracking-wider font-semibold text-red-700">
-                                  Rupture
+                                  {tr(locale, 'Rupture', 'Out of stock')}
                                 </span>
                               ) : p.stock <= 3 ? (
                                 <span className="ml-2 text-[10.5px] uppercase tracking-wider font-semibold text-[#965A2B]">
-                                  Faible
+                                  {tr(locale, 'Faible', 'Low')}
                                 </span>
                               ) : null}
                             </td>
@@ -1439,12 +1993,13 @@ export function BackOfficeView({
                                 onClick={() => setEditingProduct(p)}
                                 className="px-3 py-1 rounded-full bg-[#EFE8DC] text-[#38251A] text-[12px] font-medium hover:bg-[#38251A] hover:text-[#FAF6EE] cursor-pointer"
                               >
-                                Modifier
+                                {tr(locale, 'Modifier', 'Edit')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteProduct(p.id)}
                                 className="p-1.5 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                title={tr(locale, 'Supprimer', 'Delete')}
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1457,6 +2012,7 @@ export function BackOfficeView({
                 </div>
 
                 <CategoriesEditor
+                  locale={locale}
                   categories={draftSettings.categories || DEFAULT_SITE_SETTINGS.categories || []}
                   onChange={(categories) => setDraftSettings({ ...draftSettings, categories })}
                   onSave={() => handleSaveSettings()}
@@ -1465,7 +2021,7 @@ export function BackOfficeView({
             );
           })()}
 
-          {/* COLLECTIONS & MÉDIAS (Repository Images, Hero Slides, Marquee, Reassurance, Partners) */}
+          {/* COLLECTIONS & MEDIA */}
           {section === 'media' && (() => {
             const visibleAssets = REPOSITORY_MEDIA_LIBRARY.filter(
               (a) => mediaGroup === 'all' || a.group === mediaGroup
@@ -1475,10 +2031,14 @@ export function BackOfficeView({
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h1 className="font-display text-[30px] text-[#38251A]">
-                      Collections, Contenus & Médias
+                      {tr(locale, 'Collections, Contenus & Médias', 'Collections, Content & Media')}
                     </h1>
                     <p className="text-[13px] text-[#63554A]">
-                      Visuels authentiques, diapositives Hero, bandeau défilant, réassurance et partenaires issus du dépôt ASTRANI.
+                      {tr(
+                        locale,
+                        'Visuels authentiques, diapositives Hero, bandeau défilant, réassurance et partenaires.',
+                        'Authentic visuals, Hero slides, scrolling marquee, reassurance strip, and partners.'
+                      )}
                     </p>
                   </div>
                   <button
@@ -1487,7 +2047,7 @@ export function BackOfficeView({
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
                   >
                     <Save className="w-4 h-4" />
-                    <span>Enregistrer les modifications</span>
+                    <span>{tr(locale, 'Enregistrer les modifications', 'Save changes')}</span>
                   </button>
                 </div>
 
@@ -1495,7 +2055,11 @@ export function BackOfficeView({
                 <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-5">
                   <div className="flex items-center justify-between">
                     <h2 className="font-display text-[22px] text-[#38251A]">
-                      Diapositives Hero ({draftSettings.heroSlides.length})
+                      {tr(
+                        locale,
+                        `Diapositives Hero (${draftSettings.heroSlides.length})`,
+                        `Hero Slides (${draftSettings.heroSlides.length})`
+                      )}
                     </h2>
                     <button
                       type="button"
@@ -1521,7 +2085,7 @@ export function BackOfficeView({
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFE8DC] text-[#38251A] text-[12.5px] font-medium hover:bg-[#38251A] hover:text-[#FAF6EE] cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Ajouter
+                      {tr(locale, 'Ajouter', 'Add')}
                     </button>
                   </div>
 
@@ -1535,40 +2099,59 @@ export function BackOfficeView({
                           <div className="aspect-[4/3] rounded-xl overflow-hidden bg-bone">
                             <img
                               src={slide.image}
-                              alt={slide.title.fr}
+                              alt={slide.title[locale] || slide.title.fr}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover object-bottom"
                             />
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {REPOSITORY_MEDIA_LIBRARY.filter(
-                              (m) => m.group === 'hero' || m.group === 'collection'
-                            )
-                              .slice(0, 6)
-                              .map((m) => (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  title={m.label}
-                                  onClick={() => {
-                                    const next = [...draftSettings.heroSlides];
-                                    next[idx] = { ...slide, image: m.src };
-                                    setDraftSettings({ ...draftSettings, heroSlides: next });
-                                  }}
-                                  className={`w-9 h-9 rounded-lg overflow-hidden cursor-pointer ${
-                                    slide.image === m.src
-                                      ? 'ring-2 ring-[#965A2B]'
-                                      : 'opacity-65 hover:opacity-100'
-                                  }`}
-                                >
-                                  <img
-                                    src={m.src}
-                                    alt={m.label}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover"
-                                  />
-                                </button>
-                              ))}
+                          <label className="inline-flex w-full items-center justify-center gap-1.5 px-3 py-1.5 rounded-full border border-[#38251A]/20 bg-white text-[#38251A] text-[11.5px] font-medium hover:bg-[#EFE8DC] cursor-pointer">
+                            {uploadingSlot === `slide-${idx}` ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {uploadingSlot === `slide-${idx}`
+                                ? tr(locale, 'Envoi…', 'Uploading…')
+                                : tr(locale, 'Importer photo', 'Upload photo')}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/*"
+                              className="hidden"
+                              disabled={uploadingSlot !== null}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                void handleDeviceImageUpload(file, `slide-${idx}`, idx);
+                              }}
+                            />
+                          </label>
+                          <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                            {allMediaOptions.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                title={m.label}
+                                onClick={() => {
+                                  const next = [...draftSettings.heroSlides];
+                                  next[idx] = { ...slide, image: m.src };
+                                  setDraftSettings({ ...draftSettings, heroSlides: next });
+                                }}
+                                className={`w-9 h-9 rounded-lg overflow-hidden cursor-pointer ${
+                                  slide.image === m.src
+                                    ? 'ring-2 ring-[#965A2B]'
+                                    : 'opacity-65 hover:opacity-100'
+                                }`}
+                              >
+                                <img
+                                  src={m.src}
+                                  alt={m.label}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
+                            ))}
                           </div>
                         </div>
                         <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
@@ -1582,7 +2165,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Surtitre (FR)"
+                            placeholder={tr(locale, 'Surtitre (FR)', 'Kicker (FR)')}
                             className="rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
                           />
                           <input
@@ -1595,7 +2178,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Label bouton (FR)"
+                            placeholder={tr(locale, 'Label bouton (FR)', 'Button label (FR)')}
                             className="rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
                           />
                           <input
@@ -1608,7 +2191,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Titre principal (FR)"
+                            placeholder={tr(locale, 'Titre principal (FR)', 'Main title (FR)')}
                             className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-semibold"
                           />
                           <textarea
@@ -1622,7 +2205,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Description (FR)"
+                            placeholder={tr(locale, 'Description (FR)', 'Description (FR)')}
                             className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white p-3"
                           />
                           <input
@@ -1635,7 +2218,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Surtitre (EN)"
+                            placeholder={tr(locale, 'Surtitre (EN)', 'Kicker (EN)')}
                             className="rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
                           />
                           <input
@@ -1648,7 +2231,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Label bouton (EN)"
+                            placeholder={tr(locale, 'Label bouton (EN)', 'Button label (EN)')}
                             className="rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
                           />
                           <input
@@ -1661,7 +2244,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Titre principal (EN)"
+                            placeholder={tr(locale, 'Titre principal (EN)', 'Main title (EN)')}
                             className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
                           />
                           <textarea
@@ -1675,7 +2258,7 @@ export function BackOfficeView({
                               };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="Description (EN)"
+                            placeholder={tr(locale, 'Description (EN)', 'Description (EN)')}
                             className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white p-3"
                           />
                           <input
@@ -1685,7 +2268,7 @@ export function BackOfficeView({
                               next[idx] = { ...slide, image: e.target.value };
                               setDraftSettings({ ...draftSettings, heroSlides: next });
                             }}
-                            placeholder="URL image Hero (https://... ou /src/...)"
+                            placeholder={tr(locale, 'URL image Hero (https://... ou /src/...)', 'Hero image URL (https://... or /src/...)')}
                             className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-mono text-[12px]"
                           />
                           <div className="sm:col-span-2 flex justify-between items-center">
@@ -1706,7 +2289,7 @@ export function BackOfficeView({
                                 className="inline-flex items-center gap-1 text-[12px] text-red-700 hover:underline cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
-                                Retirer
+                                {tr(locale, 'Retirer', 'Remove')}
                               </button>
                             )}
                           </div>
@@ -1716,11 +2299,11 @@ export function BackOfficeView({
                   </div>
                 </div>
 
-                {/* Marquee Phrases */}
+                {/* Marquee Phrases (FR/EN) */}
                 <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                   <div className="flex items-center justify-between">
                     <h2 className="font-display text-[22px] text-[#38251A]">
-                      Bandeau défilant (Marquee)
+                      {tr(locale, 'Bandeau défilant (Marquee)', 'Scrolling Marquee')}
                     </h2>
                     <button
                       type="button"
@@ -1736,69 +2319,117 @@ export function BackOfficeView({
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFE8DC] text-[#38251A] text-[12px] font-medium cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Phrase
+                      {tr(locale, 'Phrase', 'Phrase')}
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[13px]">
+                  <div className="space-y-2.5 text-[13px]">
                     {draftSettings.marqueeItems.map((m, idx) => (
-                      <div key={idx} className="flex items-center gap-1.5">
+                      <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                         <input
+                          placeholder="FR"
                           value={m.fr}
                           onChange={(e) => {
                             const next = [...draftSettings.marqueeItems];
                             next[idx] = { ...m, fr: e.target.value };
                             setDraftSettings({ ...draftSettings, marqueeItems: next });
                           }}
-                          className="flex-1 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 uppercase tracking-wide text-[12px]"
+                          className="sm:col-span-5 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 uppercase tracking-wide text-[12px]"
                         />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraftSettings({
-                              ...draftSettings,
-                              marqueeItems: draftSettings.marqueeItems.filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="p-2 text-[#63554A] hover:text-red-700 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <input
+                          placeholder="EN"
+                          value={m.en}
+                          onChange={(e) => {
+                            const next = [...draftSettings.marqueeItems];
+                            next[idx] = { ...m, en: e.target.value };
+                            setDraftSettings({ ...draftSettings, marqueeItems: next });
+                          }}
+                          className="sm:col-span-6 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 uppercase tracking-wide text-[12px]"
+                        />
+                        <div className="sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                marqueeItems: draftSettings.marqueeItems.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="p-2 text-[#63554A] hover:text-red-700 cursor-pointer"
+                            title={tr(locale, 'Supprimer', 'Delete')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Reassurance & Partners */}
+                {/* Reassurance & Partners (FR/EN) */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
-                    <h2 className="font-display text-[22px] text-[#38251A]">Réassurance Accueil</h2>
+                    <h2 className="font-display text-[22px] text-[#38251A]">
+                      {tr(locale, 'Réassurance Accueil', 'Home Reassurance')}
+                    </h2>
                     <div className="space-y-3 text-[13px]">
                       {draftSettings.reassuranceItems.map((item, idx) => (
                         <div key={item.id} className="rounded-2xl bg-[#FAF6EE] p-4 space-y-2">
-                          <input
-                            value={item.title.fr}
-                            onChange={(e) => {
-                              const next = [...draftSettings.reassuranceItems];
-                              next[idx] = {
-                                ...item,
-                                title: { ...item.title, fr: e.target.value },
-                              };
-                              setDraftSettings({ ...draftSettings, reassuranceItems: next });
-                            }}
-                            className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 font-semibold"
-                          />
-                          <input
-                            value={item.description.fr}
-                            onChange={(e) => {
-                              const next = [...draftSettings.reassuranceItems];
-                              next[idx] = {
-                                ...item,
-                                description: { ...item.description, fr: e.target.value },
-                              };
-                              setDraftSettings({ ...draftSettings, reassuranceItems: next });
-                            }}
-                            className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[12.5px]"
-                          />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              placeholder={tr(locale, 'Titre (FR)', 'Title (FR)')}
+                              value={item.title.fr}
+                              onChange={(e) => {
+                                const next = [...draftSettings.reassuranceItems];
+                                next[idx] = {
+                                  ...item,
+                                  title: { ...item.title, fr: e.target.value },
+                                };
+                                setDraftSettings({ ...draftSettings, reassuranceItems: next });
+                              }}
+                              className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 font-semibold"
+                            />
+                            <input
+                              placeholder={tr(locale, 'Titre (EN)', 'Title (EN)')}
+                              value={item.title.en}
+                              onChange={(e) => {
+                                const next = [...draftSettings.reassuranceItems];
+                                next[idx] = {
+                                  ...item,
+                                  title: { ...item.title, en: e.target.value },
+                                };
+                                setDraftSettings({ ...draftSettings, reassuranceItems: next });
+                              }}
+                              className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              placeholder={tr(locale, 'Description (FR)', 'Description (FR)')}
+                              value={item.description.fr}
+                              onChange={(e) => {
+                                const next = [...draftSettings.reassuranceItems];
+                                next[idx] = {
+                                  ...item,
+                                  description: { ...item.description, fr: e.target.value },
+                                };
+                                setDraftSettings({ ...draftSettings, reassuranceItems: next });
+                              }}
+                              className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[12.5px]"
+                            />
+                            <input
+                              placeholder={tr(locale, 'Description (EN)', 'Description (EN)')}
+                              value={item.description.en}
+                              onChange={(e) => {
+                                const next = [...draftSettings.reassuranceItems];
+                                next[idx] = {
+                                  ...item,
+                                  description: { ...item.description, en: e.target.value },
+                                };
+                                setDraftSettings({ ...draftSettings, reassuranceItems: next });
+                              }}
+                              className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[12.5px]"
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1806,7 +2437,9 @@ export function BackOfficeView({
 
                   <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                     <div className="flex items-center justify-between">
-                      <h2 className="font-display text-[22px] text-[#38251A]">Partenaires</h2>
+                      <h2 className="font-display text-[22px] text-[#38251A]">
+                        {tr(locale, 'Partenaires', 'Partners')}
+                      </h2>
                       <button
                         type="button"
                         onClick={() =>
@@ -1816,7 +2449,7 @@ export function BackOfficeView({
                               ...draftSettings.partners,
                               {
                                 id: `p-${Date.now()}`,
-                                name: 'Nouveau partenaire',
+                                name: tr(locale, 'Nouveau partenaire', 'New partner'),
                                 role: { fr: 'Partenaire stratégique', en: 'Strategic partner' },
                                 location: 'Abidjan',
                               },
@@ -1826,7 +2459,7 @@ export function BackOfficeView({
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EFE8DC] text-[#38251A] text-[12px] font-medium cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Ajouter
+                        {tr(locale, 'Ajouter', 'Add')}
                       </button>
                     </div>
                     <div className="space-y-3 text-[13px]">
@@ -1862,22 +2495,39 @@ export function BackOfficeView({
                                 })
                               }
                               className="p-2 text-[#63554A] hover:text-red-700 cursor-pointer"
+                              title={tr(locale, 'Supprimer', 'Delete')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
-                          <input
-                            value={partner.role.fr}
-                            onChange={(e) => {
-                              const next = [...draftSettings.partners];
-                              next[idx] = {
-                                ...partner,
-                                role: { ...partner.role, fr: e.target.value },
-                              };
-                              setDraftSettings({ ...draftSettings, partners: next });
-                            }}
-                            className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[12.5px]"
-                          />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              placeholder={tr(locale, 'Rôle (FR)', 'Role (FR)')}
+                              value={partner.role.fr}
+                              onChange={(e) => {
+                                const next = [...draftSettings.partners];
+                                next[idx] = {
+                                  ...partner,
+                                  role: { ...partner.role, fr: e.target.value },
+                                };
+                                setDraftSettings({ ...draftSettings, partners: next });
+                              }}
+                              className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[12.5px]"
+                            />
+                            <input
+                              placeholder={tr(locale, 'Rôle (EN)', 'Role (EN)')}
+                              value={partner.role.en}
+                              onChange={(e) => {
+                                const next = [...draftSettings.partners];
+                                next[idx] = {
+                                  ...partner,
+                                  role: { ...partner.role, en: e.target.value },
+                                };
+                                setDraftSettings({ ...draftSettings, partners: next });
+                              }}
+                              className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[12.5px]"
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1889,20 +2539,28 @@ export function BackOfficeView({
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1">
                       <h2 className="font-display text-[22px] text-[#38251A]">
-                        Médiathèque du dépôt ({REPOSITORY_MEDIA_LIBRARY.length} visuels)
+                        {tr(
+                          locale,
+                          `Médiathèque du dépôt (${REPOSITORY_MEDIA_LIBRARY.length} visuels)`,
+                          `Repository Media Library (${REPOSITORY_MEDIA_LIBRARY.length} visuals)`
+                        )}
                       </h2>
                       <p className="text-[12.5px] text-[#63554A] max-w-2xl">
-                        Tous les visuels réels présents dans le dépôt GitHub <span className="font-mono">astrani_ecommerce</span> sont chargés ici (incluant <span className="font-mono">hero-moccasin2.png</span> et <span className="font-mono">logo-footer.png</span>). Les photos uploadées manuellement en production sur le serveur cPanel ne sont pas versionnées dans Git.
+                        {tr(
+                          locale,
+                          'Importez de nouvelles photos depuis votre appareil ou sélectionnez les visuels inclus dans le dépôt.',
+                          'Upload new photos from your device or pick visuals bundled in the repository.'
+                        )}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(
                         [
-                          ['all', 'Tout'],
+                          ['all', tr(locale, 'Tout', 'All')],
                           ['hero', 'Hero'],
-                          ['collection', 'Collections'],
-                          ['maison', 'La Marque'],
-                          ['marque', 'Identité'],
+                          ['collection', tr(locale, 'Collections', 'Collections')],
+                          ['maison', tr(locale, 'La Marque', 'Brand')],
+                          ['marque', tr(locale, 'Identité', 'Identity')],
                           ['studio', 'Studio'],
                         ] as ['all' | MediaAssetItem['group'], string][]
                       ).map(([g, label]) => (
@@ -1922,10 +2580,10 @@ export function BackOfficeView({
                     </div>
                   </div>
 
-                  {/* Add Custom Media URL */}
+                  {/* Add Custom Media URL / Upload */}
                   <div className="rounded-2xl bg-[#FAF6EE] p-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-[12.5px]">
                     <input
-                      placeholder="Libellé du média"
+                      placeholder={tr(locale, 'Libellé du média', 'Media label')}
                       value={newMedia.label}
                       onChange={(e) => setNewMedia({ ...newMedia, label: e.target.value })}
                       className="sm:col-span-3 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
@@ -1938,20 +2596,20 @@ export function BackOfficeView({
                       className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2"
                     >
                       <option value="hero">Hero</option>
-                      <option value="collection">Collections</option>
-                      <option value="maison">La Marque</option>
-                      <option value="marque">Identité</option>
+                      <option value="collection">{tr(locale, 'Collections', 'Collections')}</option>
+                      <option value="maison">{tr(locale, 'La Marque', 'Brand')}</option>
+                      <option value="marque">{tr(locale, 'Identité', 'Identity')}</option>
                       <option value="studio">Studio</option>
                     </select>
                     <div className="sm:col-span-5 flex items-center gap-2">
                       <input
-                        placeholder="URL de l’image ou importer →"
+                        placeholder={tr(locale, 'URL de l’image ou importer →', 'Image URL or upload →')}
                         value={newMedia.src}
                         onChange={(e) => setNewMedia({ ...newMedia, src: e.target.value })}
                         className="flex-1 min-w-0 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-mono"
                       />
                       <label
-                        title="Importer depuis l’appareil"
+                        title={tr(locale, 'Importer depuis l’appareil', 'Upload from device')}
                         className="inline-flex items-center gap-1.5 shrink-0 px-3 py-2 rounded-xl border border-[#38251A]/20 bg-white text-[#38251A] font-medium hover:bg-[#EFE8DC] cursor-pointer"
                       >
                         {uploadingSlot === 'media' ? (
@@ -1959,7 +2617,7 @@ export function BackOfficeView({
                         ) : (
                           <Upload className="w-4 h-4" />
                         )}
-                        <span className="hidden sm:inline">Appareil</span>
+                        <span className="hidden sm:inline">{tr(locale, 'Appareil', 'Upload')}</span>
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp,image/*"
@@ -1989,11 +2647,11 @@ export function BackOfficeView({
                         const next = { ...draftSettings, customMedia: nextCustom };
                         setDraftSettings(next);
                         setNewMedia({ label: '', group: 'collection', src: '' });
-                        handleSaveSettings(next);
+                        void handleSaveSettings(next);
                       }}
                       className="sm:col-span-2 rounded-full bg-[#38251A] text-[#FAF6EE] px-4 py-2 font-medium hover:bg-[#965A2B] cursor-pointer"
                     >
-                      + Ajouter
+                      {tr(locale, '+ Ajouter', '+ Add')}
                     </button>
                   </div>
 
@@ -2014,9 +2672,10 @@ export function BackOfficeView({
                                   customMedia: (draftSettings.customMedia || []).filter((m) => m.id !== asset.id),
                                 };
                                 setDraftSettings(next);
-                                handleSaveSettings(next);
+                                void handleSaveSettings(next);
                               }}
                               className="text-[#63554A] hover:text-red-700 cursor-pointer shrink-0"
+                              title={tr(locale, 'Supprimer', 'Delete')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -2050,7 +2709,9 @@ export function BackOfficeView({
                               {asset.label}
                             </p>
                             <p className="text-[10.5px] uppercase tracking-wider text-[#965A2B]">
-                              {asset.source === 'repository' ? 'Dépôt GitHub' : 'Visuel studio'}
+                              {asset.source === 'repository'
+                                ? tr(locale, 'Dépôt GitHub', 'GitHub Repo')
+                                : tr(locale, 'Visuel studio', 'Studio Visual')}
                             </p>
                           </div>
                           <div className="flex flex-col gap-1.5">
@@ -2074,7 +2735,7 @@ export function BackOfficeView({
                                   link.click();
                                   link.remove();
                                   setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-                                  notify(`Téléchargement lancé : ${filename}`);
+                                  notify(tr(locale, `Téléchargement lancé : ${filename}`, `Download started: ${filename}`));
                                 } catch {
                                   window.location.href = url;
                                 }
@@ -2082,18 +2743,18 @@ export function BackOfficeView({
                               className="inline-flex items-center justify-center gap-1.5 w-full py-1.5 rounded-xl bg-[#38251A] text-[#FAF6EE] text-[11px] font-medium hover:bg-[#965A2B] transition-colors cursor-pointer"
                             >
                               <Download className="w-3 h-3" />
-                              Télécharger
+                              {tr(locale, 'Télécharger', 'Download')}
                             </button>
                             <button
                               type="button"
                               onClick={() => {
                                 navigator.clipboard?.writeText(asset.src).catch(() => {});
-                                notify(`Chemin copié : ${asset.src}`);
+                                notify(tr(locale, `Chemin copié : ${asset.src}`, `Path copied: ${asset.src}`));
                               }}
                               className="inline-flex items-center justify-center gap-1.5 w-full py-1.5 rounded-xl bg-[#EFE8DC] text-[#38251A] text-[11px] font-medium hover:bg-[#38251A] hover:text-[#FAF6EE] transition-colors cursor-pointer"
                             >
                               <Copy className="w-3 h-3" />
-                              Copier le chemin
+                              {tr(locale, 'Copier le chemin', 'Copy path')}
                             </button>
                           </div>
                         </div>
@@ -2109,14 +2770,16 @@ export function BackOfficeView({
           {section === 'orders' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-[30px] text-[#38251A]">Commandes & Statuts</h1>
+                <h1 className="font-display text-[30px] text-[#38251A]">
+                  {tr(locale, 'Commandes & Statuts', 'Orders & Statuses')}
+                </h1>
                 <button
                   type="button"
                   onClick={handleExportOrdersCsv}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#38251A]/15 text-[#38251A] text-[13px] font-medium hover:bg-[#EFE8DC] cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Export CSV ({orders.length})</span>
+                  <span>{tr(locale, `Export CSV (${orders.length})`, `Export CSV (${orders.length})`)}</span>
                 </button>
               </div>
               <div className="bg-cream-soft rounded-3xl border border-transparent overflow-hidden">
@@ -2124,11 +2787,11 @@ export function BackOfficeView({
                   <table className="w-full text-left text-[13px]">
                     <thead className="bg-[#FAF6EE] text-[11.5px] uppercase tracking-wider text-[#63554A]">
                       <tr>
-                        <th className="px-4 py-3 font-medium">Référence</th>
-                        <th className="px-4 py-3 font-medium">Client</th>
-                        <th className="px-4 py-3 font-medium">Total</th>
-                        <th className="px-4 py-3 font-medium">Statut</th>
-                        <th className="px-4 py-3 font-medium text-right">Facture</th>
+                        <th className="px-4 py-3 font-medium">{tr(locale, 'Référence', 'Reference')}</th>
+                        <th className="px-4 py-3 font-medium">{tr(locale, 'Client', 'Customer')}</th>
+                        <th className="px-4 py-3 font-medium">{tr(locale, 'Total', 'Total')}</th>
+                        <th className="px-4 py-3 font-medium">{tr(locale, 'Statut', 'Status')}</th>
+                        <th className="px-4 py-3 font-medium text-right">{tr(locale, 'Facture', 'Invoice')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#38251A]/8">
@@ -2137,7 +2800,7 @@ export function BackOfficeView({
                           <td className="px-4 py-3">
                             <p className="font-mono font-semibold text-[#38251A]">{ord.reference}</p>
                             <p className="text-[11px] text-[#63554A]">
-                              {new Date(ord.createdAt).toLocaleDateString('fr-FR')}
+                              {new Date(ord.createdAt).toLocaleDateString(dateLocale)}
                             </p>
                           </td>
                           <td className="px-4 py-3">
@@ -2157,7 +2820,7 @@ export function BackOfficeView({
                             >
                               {(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]).map((st) => (
                                 <option key={st} value={st}>
-                                  {ORDER_STATUS_LABELS[st].fr}
+                                  {ORDER_STATUS_LABELS[st][locale]}
                                 </option>
                               ))}
                             </select>
@@ -2174,6 +2837,13 @@ export function BackOfficeView({
                           </td>
                         </tr>
                       ))}
+                      {orders.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-10 text-center text-[#63554A]">
+                            {tr(locale, 'Aucune commande enregistrée.', 'No orders recorded yet.')}
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -2184,10 +2854,12 @@ export function BackOfficeView({
           {/* RETURNS */}
           {section === 'returns' && (
             <div className="space-y-5">
-              <h1 className="font-display text-[30px] text-[#38251A]">Retours clients</h1>
+              <h1 className="font-display text-[30px] text-[#38251A]">
+                {tr(locale, 'Retours clients', 'Customer returns')}
+              </h1>
               {returnsList.length === 0 ? (
                 <div className="bg-cream-soft rounded-3xl border border-transparent p-10 text-center text-[#63554A] text-[14px]">
-                  Aucune demande de retour pour le moment.
+                  {tr(locale, 'Aucune demande de retour pour le moment.', 'No return requests yet.')}
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -2204,7 +2876,7 @@ export function BackOfficeView({
                           <p className="text-[12.5px] text-[#63554A]">{ret.customerEmail}</p>
                         </div>
                         <span className="px-3 py-1 rounded-full bg-[#EFE8DC] text-[12px] font-medium text-[#38251A]">
-                          {ret.status}
+                          {RETURN_STATUS_LABELS[ret.status]?.[locale] || ret.status}
                         </span>
                       </div>
                       <p className="text-[13.5px] text-[#38251A] bg-[#FAF6EE] rounded-2xl p-4">
@@ -2213,24 +2885,42 @@ export function BackOfficeView({
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => handleReturnDecision(ret, 'approved', 'Retour accepté')}
+                          onClick={() =>
+                            handleReturnDecision(
+                              ret,
+                              'approved',
+                              tr(locale, 'Retour accepté', 'Return approved')
+                            )
+                          }
                           className="px-3.5 py-1.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[12px] cursor-pointer"
                         >
-                          Approuver
+                          {tr(locale, 'Approuver', 'Approve')}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleReturnDecision(ret, 'refunded', 'Remboursement effectué')}
+                          onClick={() =>
+                            handleReturnDecision(
+                              ret,
+                              'refunded',
+                              tr(locale, 'Remboursement effectué', 'Refund completed')
+                            )
+                          }
                           className="px-3.5 py-1.5 rounded-full bg-[#965A2B] text-[#FAF6EE] text-[12px] cursor-pointer"
                         >
-                          Marquer remboursé
+                          {tr(locale, 'Marquer remboursé', 'Mark refunded')}
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleReturnDecision(ret, 'rejected', 'Conditions non réunies')}
+                          onClick={() =>
+                            handleReturnDecision(
+                              ret,
+                              'rejected',
+                              tr(locale, 'Conditions non réunies', 'Conditions not met')
+                            )
+                          }
                           className="px-3.5 py-1.5 rounded-full border border-[#38251A]/15 text-[12px] text-[#63554A] cursor-pointer"
                         >
-                          Refuser
+                          {tr(locale, 'Refuser', 'Reject')}
                         </button>
                       </div>
                     </div>
@@ -2243,12 +2933,16 @@ export function BackOfficeView({
           {/* MARKETING */}
           {section === 'marketing' && (
             <div className="space-y-6">
-              <h1 className="font-display text-[30px] text-[#38251A]">Promotions & Codes promo</h1>
+              <h1 className="font-display text-[30px] text-[#38251A]">
+                {tr(locale, 'Promotions & Codes promo', 'Promotions & Promo Codes')}
+              </h1>
 
-              {/* Flash Promo */}
+              {/* Flash Promo (FR/EN) */}
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-[21px] text-[#38251A]">Bandeau Flash Promo</h2>
+                  <h2 className="font-display text-[21px] text-[#38251A]">
+                    {tr(locale, 'Bandeau Flash Promo', 'Flash Promo Banner')}
+                  </h2>
                   <label className="flex items-center gap-2 text-[13px] cursor-pointer">
                     <input
                       type="checkbox"
@@ -2261,10 +2955,38 @@ export function BackOfficeView({
                       }
                       className="accent-[#965A2B]"
                     />
-                    Actif
+                    {tr(locale, 'Actif', 'Active')}
                   </label>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                  <input
+                    value={draftSettings.flashPromo.badge.fr}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        flashPromo: {
+                          ...draftSettings.flashPromo,
+                          badge: { ...draftSettings.flashPromo.badge, fr: e.target.value },
+                        },
+                      })
+                    }
+                    placeholder={tr(locale, 'Badge (FR)', 'Badge (FR)')}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    value={draftSettings.flashPromo.badge.en}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        flashPromo: {
+                          ...draftSettings.flashPromo,
+                          badge: { ...draftSettings.flashPromo.badge, en: e.target.value },
+                        },
+                      })
+                    }
+                    placeholder={tr(locale, 'Badge (EN)', 'Badge (EN)')}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
                   <input
                     value={draftSettings.flashPromo.title.fr}
                     onChange={(e) =>
@@ -2276,7 +2998,49 @@ export function BackOfficeView({
                         },
                       })
                     }
-                    placeholder="Texte bandeau (FR)"
+                    placeholder={tr(locale, 'Texte bandeau (FR)', 'Banner text (FR)')}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    value={draftSettings.flashPromo.title.en}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        flashPromo: {
+                          ...draftSettings.flashPromo,
+                          title: { ...draftSettings.flashPromo.title, en: e.target.value },
+                        },
+                      })
+                    }
+                    placeholder={tr(locale, 'Texte bandeau (EN)', 'Banner text (EN)')}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    value={draftSettings.flashPromo.ctaLabel.fr}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        flashPromo: {
+                          ...draftSettings.flashPromo,
+                          ctaLabel: { ...draftSettings.flashPromo.ctaLabel, fr: e.target.value },
+                        },
+                      })
+                    }
+                    placeholder={tr(locale, 'Libellé bouton (FR)', 'CTA label (FR)')}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    value={draftSettings.flashPromo.ctaLabel.en}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        flashPromo: {
+                          ...draftSettings.flashPromo,
+                          ctaLabel: { ...draftSettings.flashPromo.ctaLabel, en: e.target.value },
+                        },
+                      })
+                    }
+                    placeholder={tr(locale, 'Libellé bouton (EN)', 'CTA label (EN)')}
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                   />
                   <input
@@ -2290,8 +3054,8 @@ export function BackOfficeView({
                         },
                       })
                     }
-                    placeholder="Code associé"
-                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono"
+                    placeholder={tr(locale, 'Code associé', 'Linked promo code')}
+                    className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono"
                   />
                 </div>
                 <button
@@ -2299,14 +3063,16 @@ export function BackOfficeView({
                   onClick={() => handleSaveSettings()}
                   className="px-5 py-2 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
                 >
-                  Enregistrer le bandeau
+                  {tr(locale, 'Enregistrer le bandeau', 'Save banner')}
                 </button>
               </div>
 
               {/* Promo Codes */}
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
-                <h2 className="font-display text-[21px] text-[#38251A]">Codes promo</h2>
-                <form onSubmit={handleCreatePromo} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-[13px]">
+                <h2 className="font-display text-[21px] text-[#38251A]">
+                  {tr(locale, 'Codes promo', 'Promo codes')}
+                </h2>
+                <form onSubmit={handleCreatePromo} className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 text-[13px]">
                   <input
                     required
                     placeholder="CODE"
@@ -2322,12 +3088,12 @@ export function BackOfficeView({
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                   >
                     <option value="percentage">%</option>
-                    <option value="fixed">€ fixe</option>
+                    <option value="fixed">{tr(locale, '€ fixe', '€ fixed')}</option>
                   </select>
                   <input
                     type="number"
                     min={1}
-                    placeholder="Valeur"
+                    placeholder={tr(locale, 'Valeur', 'Value')}
                     value={newPromo.value}
                     onChange={(e) => setNewPromo({ ...newPromo, value: Number(e.target.value) })}
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
@@ -2335,19 +3101,31 @@ export function BackOfficeView({
                   <input
                     type="number"
                     min={0}
-                    placeholder="Min. panier €"
+                    placeholder={tr(locale, 'Min. panier €', 'Min. cart €')}
                     value={newPromo.minCartEur}
                     onChange={(e) =>
                       setNewPromo({ ...newPromo, minCartEur: Number(e.target.value) })
                     }
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                   />
+                  <input
+                    type="date"
+                    value={newPromo.expiryDate || ''}
+                    onChange={(e) => setNewPromo({ ...newPromo, expiryDate: e.target.value || null })}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
                   <button
                     type="submit"
                     className="rounded-full bg-[#38251A] text-[#FAF6EE] px-4 py-2 font-medium hover:bg-[#965A2B] cursor-pointer"
                   >
-                    Créer
+                    {tr(locale, 'Créer', 'Create')}
                   </button>
+                  <input
+                    placeholder={tr(locale, 'Description (optionnel)', 'Description (optional)')}
+                    value={newPromo.description}
+                    onChange={(e) => setNewPromo({ ...newPromo, description: e.target.value })}
+                    className="sm:col-span-6 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
                 </form>
 
                 <div className="divide-y divide-[#38251A]/8 text-[13px]">
@@ -2358,56 +3136,133 @@ export function BackOfficeView({
                           {pc.code} — {pc.type === 'percentage' ? `−${pc.value}%` : `−${pc.value} €`}
                         </p>
                         <p className="text-[12px] text-[#63554A]">
-                          Min. {pc.minCartEur} € · {pc.description || 'Sans description'}
+                          {tr(locale, 'Min.', 'Min.')} {pc.minCartEur} €
+                          {pc.expiryDate ? ` · ${tr(locale, 'Expire', 'Expires')} ${pc.expiryDate}` : ''}
+                          {' · '}
+                          {pc.description || tr(locale, 'Sans description', 'No description')}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deletePromoCodeInDb(pc.code);
-                          await loadAdminData();
-                          notify('Code promo supprimé.');
-                        }}
-                        className="p-2 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePromo(pc)}
+                          className={`px-3 py-1 rounded-full text-[11.5px] font-medium cursor-pointer ${
+                            pc.isActive
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'bg-[#EFE8DC] text-[#63554A]'
+                          }`}
+                        >
+                          {pc.isActive ? tr(locale, 'Actif', 'Active') : tr(locale, 'Inactif', 'Inactive')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deletePromoCodeInDb(pc.code);
+                              await loadAdminData();
+                              notify(tr(locale, 'Code promo supprimé.', 'Promo code deleted.'));
+                            } catch (err) {
+                              fail(err);
+                            }
+                          }}
+                          className="p-2 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          title={tr(locale, 'Supprimer', 'Delete')}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
+                  {promoCodes.length === 0 && (
+                    <p className="py-4 text-[13px] text-[#63554A]">
+                      {tr(locale, 'Aucun code promo enregistré.', 'No promo codes yet.')}
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {/* Campaigns */}
+              {/* Campaigns (/promotions) */}
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
-                <h2 className="font-display text-[21px] text-[#38251A]">Campagnes affichées (/promotions)</h2>
+                <h2 className="font-display text-[21px] text-[#38251A]">
+                  {tr(locale, 'Campagnes affichées (/promotions)', 'Displayed Campaigns (/promotions)')}
+                </h2>
                 <form onSubmit={handleCreateCampaign} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
                   <input
                     required
-                    placeholder="Titre campagne (FR)"
+                    placeholder={tr(locale, 'Titre campagne (FR)', 'Campaign title (FR)')}
                     value={newCampaign.titleFr}
                     onChange={(e) => setNewCampaign({ ...newCampaign, titleFr: e.target.value })}
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
                   />
                   <input
-                    placeholder="Code promo lié (optionnel)"
+                    placeholder={tr(locale, 'Titre campagne (EN)', 'Campaign title (EN)')}
+                    value={newCampaign.titleEn}
+                    onChange={(e) => setNewCampaign({ ...newCampaign, titleEn: e.target.value })}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    placeholder={tr(locale, 'Badge (FR)', 'Badge (FR)')}
+                    value={newCampaign.badgeFr}
+                    onChange={(e) => setNewCampaign({ ...newCampaign, badgeFr: e.target.value })}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    placeholder={tr(locale, 'Badge (EN)', 'Badge (EN)')}
+                    value={newCampaign.badgeEn}
+                    onChange={(e) => setNewCampaign({ ...newCampaign, badgeEn: e.target.value })}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
+                  <input
+                    placeholder={tr(locale, 'Code promo lié (optionnel)', 'Linked promo code (optional)')}
                     value={newCampaign.promoCode}
                     onChange={(e) => setNewCampaign({ ...newCampaign, promoCode: e.target.value })}
                     className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2 font-mono"
                   />
+                  <input
+                    type="date"
+                    value={newCampaign.endDate}
+                    onChange={(e) => setNewCampaign({ ...newCampaign, endDate: e.target.value })}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3 py-2"
+                  />
                   <textarea
                     rows={2}
-                    placeholder="Description"
+                    placeholder={tr(locale, 'Description (FR)', 'Description (FR)')}
                     value={newCampaign.descFr}
                     onChange={(e) => setNewCampaign({ ...newCampaign, descFr: e.target.value })}
-                    className="sm:col-span-2 rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3"
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3"
+                  />
+                  <textarea
+                    rows={2}
+                    placeholder={tr(locale, 'Description (EN)', 'Description (EN)')}
+                    value={newCampaign.descEn}
+                    onChange={(e) => setNewCampaign({ ...newCampaign, descEn: e.target.value })}
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3"
                   />
                   <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] text-[#63554A] mr-1">Visuel :</span>
-                    {REPOSITORY_MEDIA_LIBRARY.filter(
-                      (m) => m.group === 'hero' || m.group === 'collection'
-                    )
-                      .slice(0, 6)
-                      .map((m) => (
+                    <span className="text-[12px] text-[#63554A] mr-1">
+                      {tr(locale, 'Visuel :', 'Visual:')}
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#38251A]/20 bg-white text-[#38251A] text-[12px] font-medium hover:bg-[#EFE8DC] cursor-pointer">
+                      {uploadingSlot === 'campaign' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>{tr(locale, 'Importer', 'Upload')}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/*"
+                        className="hidden"
+                        disabled={uploadingSlot !== null}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleDeviceImageUpload(file, 'campaign');
+                        }}
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                      {allMediaOptions.map((m) => (
                         <button
                           key={m.id}
                           type="button"
@@ -2427,49 +3282,76 @@ export function BackOfficeView({
                           />
                         </button>
                       ))}
+                    </div>
                   </div>
                   <button
                     type="submit"
                     className="w-fit px-5 py-2 rounded-full bg-[#38251A] text-[#FAF6EE] font-medium hover:bg-[#965A2B] cursor-pointer"
                   >
-                    Publier la campagne
+                    {tr(locale, 'Publier la campagne', 'Publish campaign')}
                   </button>
                 </form>
 
                 <div className="divide-y divide-[#38251A]/8 text-[13px]">
                   {promotions.map((camp) => (
-                    <div key={camp.id} className="py-3 flex items-center justify-between gap-3">
+                    <div key={camp.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-14 h-11 rounded-xl overflow-hidden bg-bone shrink-0">
                           {camp.imageUrl && (
                             <img
                               src={camp.imageUrl}
-                              alt={camp.title.fr}
+                              alt={camp.title[locale] || camp.title.fr}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-semibold text-[#38251A] truncate">{camp.title.fr}</p>
+                          <p className="font-semibold text-[#38251A] truncate">
+                            {camp.title[locale] || camp.title.fr}
+                          </p>
                           <p className="text-[12px] text-[#63554A]">
-                            {camp.promoCode || 'Sans code'} · {camp.badge.fr}
+                            {camp.promoCode || tr(locale, 'Sans code', 'No code')} · {camp.badge[locale] || camp.badge.fr}
+                            {camp.endDate ? ` · ${camp.endDate}` : ''}
                           </p>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deletePromotionInDb(camp.id);
-                          await loadAdminData();
-                          notify('Campagne supprimée.');
-                        }}
-                        className="p-2 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCampaign(camp)}
+                          className={`px-3 py-1 rounded-full text-[11.5px] font-medium cursor-pointer ${
+                            camp.isActive
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'bg-[#EFE8DC] text-[#63554A]'
+                          }`}
+                        >
+                          {camp.isActive ? tr(locale, 'Active', 'Active') : tr(locale, 'Masquée', 'Hidden')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deletePromotionInDb(camp.id);
+                              await loadAdminData();
+                              notify(tr(locale, 'Campagne supprimée.', 'Campaign deleted.'));
+                            } catch (err) {
+                              fail(err);
+                            }
+                          }}
+                          className="p-2 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer shrink-0"
+                          title={tr(locale, 'Supprimer', 'Delete')}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
+                  {promotions.length === 0 && (
+                    <p className="py-4 text-[13px] text-[#63554A]">
+                      {tr(locale, 'Aucune campagne promotionnelle enregistrée.', 'No promotion campaigns yet.')}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -2478,10 +3360,12 @@ export function BackOfficeView({
           {/* REVIEWS */}
           {section === 'reviews' && (
             <div className="space-y-5">
-              <h1 className="font-display text-[30px] text-[#38251A]">Modération des avis</h1>
+              <h1 className="font-display text-[30px] text-[#38251A]">
+                {tr(locale, 'Modération des avis', 'Review moderation')}
+              </h1>
               {reviews.length === 0 ? (
                 <div className="bg-cream-soft rounded-3xl border border-transparent p-10 text-center text-[#63554A]">
-                  Aucun avis soumis pour le moment.
+                  {tr(locale, 'Aucun avis soumis pour le moment.', 'No reviews submitted yet.')}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -2501,12 +3385,21 @@ export function BackOfficeView({
                         <button
                           type="button"
                           onClick={async () => {
-                            await setReviewApprovalInDb(rev.id, !rev.isApproved);
-                            setReviews((prev) =>
-                              prev.map((r) =>
-                                r.id === rev.id ? { ...r, isApproved: !r.isApproved } : r
-                              )
-                            );
+                            try {
+                              await setReviewApprovalInDb(rev.id, !rev.isApproved);
+                              setReviews((prev) =>
+                                prev.map((r) =>
+                                  r.id === rev.id ? { ...r, isApproved: !r.isApproved } : r
+                                )
+                              );
+                              notify(
+                                rev.isApproved
+                                  ? tr(locale, 'Avis masqué.', 'Review hidden.')
+                                  : tr(locale, 'Avis approuvé.', 'Review approved.')
+                              );
+                            } catch (err) {
+                              fail(err);
+                            }
                           }}
                           className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium cursor-pointer ${
                             rev.isApproved
@@ -2514,15 +3407,23 @@ export function BackOfficeView({
                               : 'bg-[#38251A] text-[#FAF6EE]'
                           }`}
                         >
-                          {rev.isApproved ? 'Masquer' : 'Approuver'}
+                          {rev.isApproved
+                            ? tr(locale, 'Masquer', 'Hide')
+                            : tr(locale, 'Approuver', 'Approve')}
                         </button>
                         <button
                           type="button"
                           onClick={async () => {
-                            await deleteReviewInDb(rev.id);
-                            setReviews((prev) => prev.filter((r) => r.id !== rev.id));
+                            try {
+                              await deleteReviewInDb(rev.id);
+                              setReviews((prev) => prev.filter((r) => r.id !== rev.id));
+                              notify(tr(locale, 'Avis supprimé.', 'Review deleted.'));
+                            } catch (err) {
+                              fail(err);
+                            }
                           }}
                           className="p-2 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          title={tr(locale, 'Supprimer', 'Delete')}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2540,29 +3441,60 @@ export function BackOfficeView({
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-[22px] text-[#38251A]">
-                    Abonnés Newsletter ({subscribers.length})
+                    {tr(
+                      locale,
+                      `Abonnés Newsletter (${subscribers.length})`,
+                      `Newsletter Subscribers (${subscribers.length})`
+                    )}
                   </h2>
                   <button
                     type="button"
                     onClick={handleCopyNewsletterCsv}
                     className="px-4 py-2 rounded-full bg-[#EFE8DC] text-[#38251A] text-[12.5px] font-medium hover:bg-[#38251A] hover:text-[#FAF6EE] cursor-pointer"
                   >
-                    Copier CSV
+                    {tr(locale, 'Copier CSV', 'Copy CSV')}
                   </button>
                 </div>
                 <div className="divide-y divide-[#38251A]/8 text-[13px]">
                   {subscribers.map((s) => (
-                    <div key={s.id} className="py-2 flex justify-between">
-                      <span>{s.email}</span>
-                      <span className="text-[#63554A] uppercase text-[11px]">{s.locale}</span>
+                    <div key={s.id} className="py-2 flex items-center justify-between gap-3">
+                      <span className="truncate">{s.email}</span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-[#63554A] uppercase text-[11px]">{s.locale}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deleteNewsletterSubscriberInDb(s.id);
+                              setSubscribers((prev) => prev.filter((x) => x.id !== s.id));
+                              notify(tr(locale, 'Abonné retiré.', 'Subscriber removed.'));
+                            } catch (err) {
+                              fail(err);
+                            }
+                          }}
+                          className="p-1.5 rounded-full text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                          title={tr(locale, 'Supprimer', 'Delete')}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
+                  {subscribers.length === 0 && (
+                    <p className="py-4 text-[#63554A]">
+                      {tr(locale, 'Aucun abonné enregistré.', 'No subscribers yet.')}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                 <h2 className="font-display text-[22px] text-[#38251A]">
-                  Messages de contact ({messages.length})
+                  {tr(
+                    locale,
+                    `Messages de contact (${messages.length})`,
+                    `Contact Messages (${messages.length})`
+                  )}
                 </h2>
                 <div className="space-y-3">
                   {messages.map((m) => (
@@ -2575,21 +3507,31 @@ export function BackOfficeView({
                           value={m.status}
                           onChange={async (e) => {
                             const st = e.target.value as ContactMessage['status'];
-                            await updateContactStatusInDb(m.id, st);
-                            setMessages((prev) =>
-                              prev.map((x) => (x.id === m.id ? { ...x, status: st } : x))
-                            );
+                            try {
+                              await updateContactStatusInDb(m.id, st);
+                              setMessages((prev) =>
+                                prev.map((x) => (x.id === m.id ? { ...x, status: st } : x))
+                              );
+                              notify(tr(locale, 'Statut du message mis à jour.', 'Message status updated.'));
+                            } catch (err) {
+                              fail(err);
+                            }
                           }}
                           className="rounded-xl border border-[#38251A]/15 bg-white px-2.5 py-1 text-[11.5px]"
                         >
-                          <option value="new">Nouveau</option>
-                          <option value="replied">Répondu</option>
-                          <option value="archived">Archivé</option>
+                          <option value="new">{tr(locale, 'Nouveau', 'New')}</option>
+                          <option value="replied">{tr(locale, 'Répondu', 'Replied')}</option>
+                          <option value="archived">{tr(locale, 'Archivé', 'Archived')}</option>
                         </select>
                       </div>
                       <p className="text-[#63554A]">{m.message}</p>
                     </div>
                   ))}
+                  {messages.length === 0 && (
+                    <p className="py-4 text-[#63554A]">
+                      {tr(locale, 'Aucun message reçu.', 'No messages received.')}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -2599,10 +3541,13 @@ export function BackOfficeView({
           {section === 'cms' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-[30px] text-[#38251A]">Pages CMS & Légales</h1>
+                <h1 className="font-display text-[30px] text-[#38251A]">
+                  {tr(locale, 'Pages CMS & Légales', 'CMS & Legal Pages')}
+                </h1>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    setEditingPageIsExisting(false);
                     setEditingPage({
                       id: `page-${Date.now()}`,
                       slug: `page-${Date.now()}`,
@@ -2610,12 +3555,12 @@ export function BackOfficeView({
                       subtitle: { fr: '', en: '' },
                       sections: [{ heading: { fr: 'Section 1', en: 'Section 1' }, body: { fr: '', en: '' } }],
                       isPublished: true,
-                    })
-                  }
+                    });
+                  }}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Nouvelle page</span>
+                  <span>{tr(locale, 'Nouvelle page', 'New page')}</span>
                 </button>
               </div>
               {editingPage && (
@@ -2632,7 +3577,7 @@ export function BackOfficeView({
                           title: { ...editingPage.title, fr: e.target.value },
                         })
                       }
-                      placeholder="Titre (FR)"
+                      placeholder={tr(locale, 'Titre (FR)', 'Title (FR)')}
                       className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2.5 font-semibold"
                     />
                     <input
@@ -2643,11 +3588,34 @@ export function BackOfficeView({
                           title: { ...editingPage.title, en: e.target.value },
                         })
                       }
-                      placeholder="Title (EN)"
+                      placeholder={tr(locale, 'Titre (EN)', 'Title (EN)')}
                       className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2.5"
                     />
                     <input
+                      value={editingPage.subtitle.fr}
+                      onChange={(e) =>
+                        setEditingPage({
+                          ...editingPage,
+                          subtitle: { ...editingPage.subtitle, fr: e.target.value },
+                        })
+                      }
+                      placeholder={tr(locale, 'Sous-titre (FR)', 'Subtitle (FR)')}
+                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2"
+                    />
+                    <input
+                      value={editingPage.subtitle.en}
+                      onChange={(e) =>
+                        setEditingPage({
+                          ...editingPage,
+                          subtitle: { ...editingPage.subtitle, en: e.target.value },
+                        })
+                      }
+                      placeholder={tr(locale, 'Sous-titre (EN)', 'Subtitle (EN)')}
+                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2"
+                    />
+                    <input
                       value={editingPage.slug}
+                      disabled={editingPageIsExisting}
                       onChange={(e) =>
                         setEditingPage({
                           ...editingPage,
@@ -2655,7 +3623,12 @@ export function BackOfficeView({
                         })
                       }
                       placeholder="slug-url"
-                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2 font-mono text-[12px]"
+                      title={
+                        editingPageIsExisting
+                          ? tr(locale, 'Le slug ne peut pas être modifié sur une page existante.', 'Slug cannot be changed for an existing page.')
+                          : undefined
+                      }
+                      className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2 font-mono text-[12px] disabled:opacity-60"
                     />
                     <label className="flex items-center gap-2 text-[13px] text-[#38251A] px-2 cursor-pointer">
                       <input
@@ -2664,36 +3637,89 @@ export function BackOfficeView({
                         onChange={(e) => setEditingPage({ ...editingPage, isPublished: e.target.checked })}
                         className="accent-[#965A2B]"
                       />
-                      Page publiée
+                      {tr(locale, 'Page publiée', 'Published')}
                     </label>
                   </div>
                   {editingPage.sections.map((sec, idx) => (
                     <div key={idx} className="space-y-2 p-3 rounded-2xl bg-[#FAF6EE]">
-                      <input
-                        value={sec.heading.fr}
-                        onChange={(e) => {
-                          const nextSecs = [...editingPage.sections];
-                          nextSecs[idx] = {
-                            ...sec,
-                            heading: { ...sec.heading, fr: e.target.value },
-                          };
-                          setEditingPage({ ...editingPage, sections: nextSecs });
-                        }}
-                        className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[13px] font-medium"
-                      />
-                      <textarea
-                        rows={3}
-                        value={sec.body.fr}
-                        onChange={(e) => {
-                          const nextSecs = [...editingPage.sections];
-                          nextSecs[idx] = {
-                            ...sec,
-                            body: { ...sec.body, fr: e.target.value },
-                          };
-                          setEditingPage({ ...editingPage, sections: nextSecs });
-                        }}
-                        className="w-full rounded-xl border border-[#38251A]/15 bg-white p-3 text-[13px]"
-                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#965A2B]">
+                          Section {idx + 1}
+                        </span>
+                        {editingPage.sections.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingPage({
+                                ...editingPage,
+                                sections: editingPage.sections.filter((_, i) => i !== idx),
+                              })
+                            }
+                            className="p-1 text-[#63554A] hover:text-red-700 cursor-pointer"
+                            title={tr(locale, 'Supprimer la section', 'Delete section')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <input
+                          placeholder={tr(locale, 'Titre de section (FR)', 'Section heading (FR)')}
+                          value={sec.heading.fr}
+                          onChange={(e) => {
+                            const nextSecs = [...editingPage.sections];
+                            nextSecs[idx] = {
+                              ...sec,
+                              heading: { ...sec.heading, fr: e.target.value },
+                            };
+                            setEditingPage({ ...editingPage, sections: nextSecs });
+                          }}
+                          className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[13px] font-medium"
+                        />
+                        <input
+                          placeholder={tr(locale, 'Titre de section (EN)', 'Section heading (EN)')}
+                          value={sec.heading.en}
+                          onChange={(e) => {
+                            const nextSecs = [...editingPage.sections];
+                            nextSecs[idx] = {
+                              ...sec,
+                              heading: { ...sec.heading, en: e.target.value },
+                            };
+                            setEditingPage({ ...editingPage, sections: nextSecs });
+                          }}
+                          className="w-full rounded-xl border border-[#38251A]/15 bg-white px-3 py-1.5 text-[13px]"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <textarea
+                          rows={3}
+                          placeholder={tr(locale, 'Contenu (FR)', 'Body (FR)')}
+                          value={sec.body.fr}
+                          onChange={(e) => {
+                            const nextSecs = [...editingPage.sections];
+                            nextSecs[idx] = {
+                              ...sec,
+                              body: { ...sec.body, fr: e.target.value },
+                            };
+                            setEditingPage({ ...editingPage, sections: nextSecs });
+                          }}
+                          className="w-full rounded-xl border border-[#38251A]/15 bg-white p-3 text-[13px]"
+                        />
+                        <textarea
+                          rows={3}
+                          placeholder={tr(locale, 'Contenu (EN)', 'Body (EN)')}
+                          value={sec.body.en}
+                          onChange={(e) => {
+                            const nextSecs = [...editingPage.sections];
+                            nextSecs[idx] = {
+                              ...sec,
+                              body: { ...sec.body, en: e.target.value },
+                            };
+                            setEditingPage({ ...editingPage, sections: nextSecs });
+                          }}
+                          className="w-full rounded-xl border border-[#38251A]/15 bg-white p-3 text-[13px]"
+                        />
+                      </div>
                     </div>
                   ))}
                   <div className="flex flex-wrap gap-2">
@@ -2716,14 +3742,17 @@ export function BackOfficeView({
                       type="submit"
                       className="px-5 py-2 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] cursor-pointer"
                     >
-                      Enregistrer
+                      {tr(locale, 'Enregistrer', 'Save')}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setEditingPage(null)}
+                      onClick={() => {
+                        setEditingPage(null);
+                        setEditingPageIsExisting(false);
+                      }}
                       className="px-5 py-2 rounded-full border border-[#38251A]/15 text-[13px] cursor-pointer"
                     >
-                      Annuler
+                      {tr(locale, 'Annuler', 'Cancel')}
                     </button>
                   </div>
                 </form>
@@ -2735,24 +3764,33 @@ export function BackOfficeView({
                     className="bg-cream-soft rounded-2xl border border-transparent p-5 flex items-center justify-between gap-3"
                   >
                     <div>
-                      <p className="font-semibold text-[#38251A]">{pg.title.fr}</p>
+                      <p className="font-semibold text-[#38251A]">{pg.title[locale] || pg.title.fr}</p>
                       <p className="text-[12px] font-mono text-[#63554A]">/{pg.slug}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setEditingPage(pg)}
+                        onClick={() => {
+                          setEditingPageIsExisting(true);
+                          setEditingPage(pg);
+                        }}
                         className="px-3 py-1.5 rounded-full bg-[#EFE8DC] text-[12px] font-medium cursor-pointer"
                       >
-                        Éditer
+                        {tr(locale, 'Éditer', 'Edit')}
                       </button>
                       <button
                         type="button"
                         onClick={async () => {
-                          await deleteCmsPageInDb(pg.id);
-                          await loadAdminData();
+                          try {
+                            await deleteCmsPageInDb(pg.id);
+                            await loadAdminData();
+                            notify(tr(locale, 'Page CMS supprimée.', 'CMS page deleted.'));
+                          } catch (err) {
+                            fail(err);
+                          }
                         }}
                         className="p-1.5 rounded-full text-[#63554A] hover:text-red-700 cursor-pointer"
+                        title={tr(locale, 'Supprimer', 'Delete')}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2766,22 +3804,24 @@ export function BackOfficeView({
           {/* SETTINGS */}
           {section === 'settings' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <h1 className="font-display text-[30px] text-[#38251A]">Paramètres du site</h1>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h1 className="font-display text-[30px] text-[#38251A]">
+                  {tr(locale, 'Paramètres du site', 'Site Settings')}
+                </h1>
                 <button
                   type="button"
                   onClick={() => handleSaveSettings()}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[13px] font-medium hover:bg-[#965A2B] cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  <span>Tout enregistrer</span>
+                  <span>{tr(locale, 'Tout enregistrer', 'Save all')}</span>
                 </button>
               </div>
 
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                 <h2 className="font-display text-[20px] text-[#38251A] flex items-center gap-2">
                   <MessageSquare className="w-4 h-4 text-[#965A2B]" />
-                  WhatsApp & Conciergerie
+                  {tr(locale, 'WhatsApp & Conciergerie', 'WhatsApp & Concierge')}
                 </h2>
                 <input
                   value={draftSettings.whatsappNumber}
@@ -2800,12 +3840,68 @@ export function BackOfficeView({
                   className="w-full rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3 text-[13px]"
                 />
                 <p className="text-[11.5px] text-[#63554A]">
-                  Variables disponibles : {'{product}'}, {'{reference}'}, {'{size}'}, {'{color}'}, {'{price}'}, {'{url}'}.
+                  {tr(
+                    locale,
+                    'Variables disponibles : {product}, {reference}, {size}, {color}, {price}, {url}.',
+                    'Available variables: {product}, {reference}, {size}, {color}, {price}, {url}.'
+                  )}
                 </p>
               </div>
 
               <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
-                <h2 className="font-display text-[20px] text-[#38251A]">Taux de change (référence 1 EUR)</h2>
+                <h2 className="font-display text-[20px] text-[#38251A]">
+                  {tr(locale, 'Sujets du formulaire de contact', 'Contact form subjects')}
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    value={newSubject}
+                    onChange={(e) => setNewSubject(e.target.value)}
+                    placeholder={tr(locale, 'Nouveau sujet…', 'New subject…')}
+                    className="flex-1 min-w-[200px] rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] px-3.5 py-2 text-[13px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = newSubject.trim();
+                      if (!val || draftSettings.contactSubjects.includes(val)) return;
+                      setDraftSettings({
+                        ...draftSettings,
+                        contactSubjects: [...draftSettings.contactSubjects, val],
+                      });
+                      setNewSubject('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#EFE8DC] text-[#38251A] text-[12.5px] font-medium hover:bg-[#38251A] hover:text-[#FAF6EE] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {tr(locale, 'Ajouter', 'Add')}
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {draftSettings.contactSubjects.map((subj, idx) => (
+                    <div key={`${subj}-${idx}`} className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF6EE] px-3.5 py-2 text-[13px]">
+                      <span>{subj}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            contactSubjects: draftSettings.contactSubjects.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="p-1 text-[#63554A] hover:text-red-700 cursor-pointer"
+                        title={tr(locale, 'Supprimer', 'Delete')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
+                <h2 className="font-display text-[20px] text-[#38251A]">
+                  {tr(locale, 'Taux de change (référence 1 EUR)', 'Exchange rates (base 1 EUR)')}
+                </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
                   {(['XOF', 'USD', 'GBP'] as Currency[]).map((cur) => (
                     <label key={cur} className="flex flex-col gap-2">
@@ -2830,12 +3926,18 @@ export function BackOfficeView({
                 </div>
               </div>
 
-              <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-3">
+              <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-4">
                 <label className="flex items-center justify-between cursor-pointer">
                   <div>
-                    <p className="font-semibold text-[#38251A]">Mode maintenance</p>
+                    <p className="font-semibold text-[#38251A]">
+                      {tr(locale, 'Mode maintenance', 'Maintenance mode')}
+                    </p>
                     <p className="text-[12.5px] text-[#63554A]">
-                      Affiche un écran d’attente aux visiteurs (les admins gardent l’accès complet).
+                      {tr(
+                        locale,
+                        'Affiche un écran d’attente aux visiteurs (les admins gardent l’accès complet).',
+                        'Shows a waiting screen to visitors (admins keep full access).'
+                      )}
                     </p>
                   </div>
                   <input
@@ -2847,6 +3949,38 @@ export function BackOfficeView({
                     className="w-5 h-5 accent-[#965A2B]"
                   />
                 </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
+                  <textarea
+                    rows={2}
+                    placeholder={tr(locale, 'Message de maintenance (FR)', 'Maintenance message (FR)')}
+                    value={draftSettings.maintenanceMessage.fr}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        maintenanceMessage: {
+                          ...draftSettings.maintenanceMessage,
+                          fr: e.target.value,
+                        },
+                      })
+                    }
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3"
+                  />
+                  <textarea
+                    rows={2}
+                    placeholder={tr(locale, 'Message de maintenance (EN)', 'Maintenance message (EN)')}
+                    value={draftSettings.maintenanceMessage.en}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        maintenanceMessage: {
+                          ...draftSettings.maintenanceMessage,
+                          en: e.target.value,
+                        },
+                      })
+                    }
+                    className="rounded-xl border border-[#38251A]/15 bg-[#FCF9F4] p-3"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -2856,10 +3990,10 @@ export function BackOfficeView({
             <div className="space-y-6">
               <div className="flex flex-wrap gap-2">
                 {[
-                  { id: 'payments', label: 'Paiements CI / UE' },
-                  { id: 'logistics', label: 'Logistique & Hubs' },
-                  { id: 'compliance', label: 'Conformité & RGPD' },
-                  { id: 'strategy', label: 'Stratégie FR / UE' },
+                  { id: 'payments', label: tr(locale, 'Paiements CI / UE', 'Payments CI / EU') },
+                  { id: 'logistics', label: tr(locale, 'Logistique & Hubs', 'Logistics & Hubs') },
+                  { id: 'compliance', label: tr(locale, 'Conformité & RGPD', 'Compliance & GDPR') },
+                  { id: 'strategy', label: tr(locale, 'Stratégie FR / UE', 'Strategy FR / EU') },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -2883,26 +4017,38 @@ export function BackOfficeView({
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="text-[11px] uppercase tracking-[0.16em] text-[#965A2B] font-semibold">
-                            Passerelle principale · CI &amp; International
+                            {tr(
+                              locale,
+                              'Passerelle principale · CI & International',
+                              'Primary gateway · CI & International'
+                            )}
                           </p>
                           <h3 className="font-display text-[24px] text-[#38251A]">CinetPay</h3>
                         </div>
                         <span
                           className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
-                            gatewayStatus?.cinetpayConfigured
+                            gatewayStatus === null
+                              ? 'bg-[#EFE8DC] text-[#38251A]'
+                              : gatewayStatus.cinetpayConfigured
                               ? 'bg-emerald-100 text-emerald-900'
                               : 'bg-[#EFE8DC] text-[#965A2B]'
                           }`}
                         >
-                          {gatewayStatus?.cinetpayConfigured
+                          {gatewayStatus === null
+                            ? tr(locale, 'Géré côté serveur', 'Server-managed')
+                            : gatewayStatus.cinetpayConfigured
                             ? gatewayStatus.cinetpayMode === 'live'
-                              ? 'Connecté · Live'
-                              : 'Connecté · Test'
-                            : 'Clés requises'}
+                              ? tr(locale, 'Connecté · Live', 'Connected · Live')
+                              : tr(locale, 'Connecté · Test', 'Connected · Test')
+                            : tr(locale, 'Clés requises', 'Keys required')}
                         </span>
                       </div>
                       <p className="text-[#63554A]">
-                        Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money). Paiement par carte temporairement désactivé.
+                        {tr(
+                          locale,
+                          'Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money). Paiement par carte temporairement désactivé.',
+                          'Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money). Card payments temporarily disabled.'
+                        )}
                       </p>
                       <div className="rounded-2xl bg-[#FAF6EE] p-3.5 space-y-1 text-[12px] text-[#38251A]">
                         <p className="font-mono">CINETPAY_API_KEY</p>
@@ -2918,7 +4064,11 @@ export function BackOfficeView({
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="text-[11px] uppercase tracking-[0.16em] text-[#965A2B] font-semibold">
-                            Optionnel · Entité hors Côte d’Ivoire uniquement
+                            {tr(
+                              locale,
+                              'Optionnel · Entité hors Côte d’Ivoire uniquement',
+                              'Optional · Non-Ivorian entity only'
+                            )}
                           </p>
                           <h3 className="font-display text-[24px] text-[#38251A]">Stripe</h3>
                         </div>
@@ -2929,15 +4079,21 @@ export function BackOfficeView({
                               : 'bg-[#EFE8DC] text-[#63554A]'
                           }`}
                         >
-                          {gatewayStatus?.stripeConfigured
+                          {gatewayStatus === null
+                            ? tr(locale, 'Géré côté serveur', 'Server-managed')
+                            : gatewayStatus.stripeConfigured
                             ? gatewayStatus.stripeMode === 'live'
-                              ? 'Connecté · Live'
-                              : 'Connecté · Test'
-                            : 'Désactivé'}
+                              ? tr(locale, 'Connecté · Live', 'Connected · Live')
+                              : tr(locale, 'Connecté · Test', 'Connected · Test')
+                            : tr(locale, 'Désactivé', 'Disabled')}
                         </span>
                       </div>
                       <p className="text-[#63554A]">
-                        Désactivé au profit de CinetPay pour une société immatriculée en Côte d’Ivoire. Peut être réactivé ultérieurement si une filiale européenne ou américaine est créée.
+                        {tr(
+                          locale,
+                          'Désactivé au profit de CinetPay pour une société immatriculée en Côte d’Ivoire. Peut être réactivé ultérieurement si une filiale européenne ou américaine est créée.',
+                          "Disabled in favor of CinetPay for a Côte d'Ivoire-registered company. Can be re-enabled later if an EU or US subsidiary is created."
+                        )}
                       </p>
                       <div className="rounded-2xl bg-[#FAF6EE] p-3.5 space-y-1 text-[12px] text-[#38251A]">
                         <p className="font-mono">STRIPE_SECRET_KEY</p>
@@ -2950,7 +4106,11 @@ export function BackOfficeView({
                   </div>
 
                   <p className="text-[12px] text-[#63554A]">
-                    Pour des raisons de sécurité, les clés secrètes Stripe et CinetPay sont stockées uniquement côté serveur dans vos variables d’environnement (panneau Secrets).
+                    {tr(
+                      locale,
+                      'Pour des raisons de sécurité, les clés secrètes Stripe et CinetPay sont stockées uniquement côté serveur dans vos variables d’environnement.',
+                      'For security, Stripe and CinetPay secret keys are stored exclusively server-side in environment variables.'
+                    )}
                   </p>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -2965,11 +4125,20 @@ export function BackOfficeView({
                             {pv.eligibilityStatus}
                           </span>
                         </div>
-                        <p className="text-[#38251A] font-medium">{pv.ciEligibility.fr}</p>
-                        <p className="text-[#63554A]">Moyens : {pv.acceptedMethods}</p>
-                        <p className="text-[#63554A]">Frais : {pv.feesSummary.fr}</p>
-                        <p className="text-[#63554A]">Reversement : {pv.payoutDelay.fr}</p>
-                        <p className="text-[12px] text-[#965A2B] pt-1">{pv.note.fr}</p>
+                        <p className="text-[#38251A] font-medium">{pv.ciEligibility[locale]}</p>
+                        <p className="text-[#63554A]">
+                          {tr(locale, 'Moyens : ', 'Methods: ')}
+                          {pv.acceptedMethods}
+                        </p>
+                        <p className="text-[#63554A]">
+                          {tr(locale, 'Frais : ', 'Fees: ')}
+                          {pv.feesSummary[locale]}
+                        </p>
+                        <p className="text-[#63554A]">
+                          {tr(locale, 'Reversement : ', 'Payout: ')}
+                          {pv.payoutDelay[locale]}
+                        </p>
+                        <p className="text-[12px] text-[#965A2B] pt-1">{pv.note[locale]}</p>
                       </div>
                     ))}
                   </div>
@@ -2978,7 +4147,9 @@ export function BackOfficeView({
 
               {intlTab === 'logistics' && (
                 <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-5">
-                  <h2 className="font-display text-[22px] text-[#38251A]">Mode d’expédition actif</h2>
+                  <h2 className="font-display text-[22px] text-[#38251A]">
+                    {tr(locale, 'Mode d’expédition actif', 'Active shipping mode')}
+                  </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(['abidjan', 'europe_hub', 'hybrid'] as WarehouseMode[]).map((mode) => (
                       <button
@@ -2987,7 +4158,7 @@ export function BackOfficeView({
                         onClick={() => {
                           const next = { ...draftSettings, warehouseMode: mode };
                           setDraftSettings(next);
-                          handleSaveSettings(next);
+                          void handleSaveSettings(next);
                         }}
                         className={`p-4 rounded-2xl border text-left space-y-1 cursor-pointer ${
                           draftSettings.warehouseMode === mode
@@ -2996,10 +4167,10 @@ export function BackOfficeView({
                         }`}
                       >
                         <p className="font-semibold text-[13.5px] text-[#38251A]">
-                          {WAREHOUSE_LABELS[mode].badge.fr}
+                          {WAREHOUSE_LABELS[mode].badge[locale]}
                         </p>
                         <p className="text-[12px] text-[#63554A]">
-                          {WAREHOUSE_LABELS[mode].subtitle.fr}
+                          {WAREHOUSE_LABELS[mode].subtitle[locale]}
                         </p>
                       </button>
                     ))}
@@ -3023,18 +4194,18 @@ export function BackOfficeView({
                           );
                           const next = { ...draftSettings, complianceItems: nextItems };
                           setDraftSettings(next);
-                          handleSaveSettings(next);
+                          void handleSaveSettings(next);
                         }}
                         className="mt-1 w-4 h-4 accent-[#965A2B]"
                       />
                       <div className="space-y-1 text-[13px]">
                         <p className="font-semibold text-[#38251A]">
-                          {item.title.fr}{' '}
+                          {item.title[locale]}{' '}
                           <span className="text-[11px] uppercase tracking-wider text-[#965A2B]">
                             ({item.requiresValidation})
                           </span>
                         </p>
-                        <p className="text-[#63554A]">{item.requirement.fr}</p>
+                        <p className="text-[#63554A]">{item.requirement[locale]}</p>
                       </div>
                     </label>
                   ))}
@@ -3050,28 +4221,32 @@ export function BackOfficeView({
                         className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-2 text-[13px]"
                       >
                         <p className="font-display text-[21px] text-[#38251A]">{persona.name}</p>
-                        <p className="text-[#965A2B] font-medium">{persona.archetype.fr}</p>
-                        <p className="text-[#63554A]">{persona.location.fr} · {persona.avgOrderEur}</p>
-                        <p className="text-[#38251A]">{persona.triggers.fr}</p>
+                        <p className="text-[#965A2B] font-medium">{persona.archetype[locale]}</p>
+                        <p className="text-[#63554A]">{persona.location[locale]} · {persona.avgOrderEur}</p>
+                        <p className="text-[#38251A]">{persona.triggers[locale]}</p>
                       </div>
                     ))}
                   </div>
                   <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-3 text-[13px]">
-                    <h3 className="font-display text-[21px] text-[#38251A]">Benchmark concurrentiel</h3>
+                    <h3 className="font-display text-[21px] text-[#38251A]">
+                      {tr(locale, 'Benchmark concurrentiel', 'Competitive benchmark')}
+                    </h3>
                     {COMPETITIVE_BENCHMARK.map((b, i) => (
                       <div key={i} className="border-t border-[#38251A]/8 pt-3">
                         <p className="font-semibold text-[#38251A]">
-                          {b.segment.fr} <span className="font-mono text-[#965A2B]">({b.priceRange})</span>
+                          {b.segment[locale]} <span className="font-mono text-[#965A2B]">({b.priceRange})</span>
                         </p>
-                        <p className="text-[#63554A]">{b.examples} — {b.strength.fr}</p>
+                        <p className="text-[#63554A]">{b.examples} — {b.strength[locale]}</p>
                       </div>
                     ))}
                   </div>
                   <div className="bg-cream-soft rounded-3xl border border-transparent p-6 space-y-3 text-[13px]">
-                    <h3 className="font-display text-[21px] text-[#38251A]">Mots-clés SEO prioritaires</h3>
+                    <h3 className="font-display text-[21px] text-[#38251A]">
+                      {tr(locale, 'Mots-clés SEO prioritaires', 'Priority SEO keywords')}
+                    </h3>
                     {SEO_KEYWORDS.map((kw, i) => (
                       <div key={i}>
-                        <p className="font-semibold text-[#965A2B]">{kw.group.fr}</p>
+                        <p className="font-semibold text-[#965A2B]">{kw.group[locale]}</p>
                         <p className="text-[#63554A]">{kw.terms}</p>
                       </div>
                     ))}

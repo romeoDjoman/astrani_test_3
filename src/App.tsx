@@ -58,6 +58,7 @@ import { ConciergeView } from './components/ConciergeView';
 import { AccountView } from './components/AccountView';
 import { CmsPageView } from './components/CmsPageView';
 import { CollectionView } from './components/CollectionView';
+import { PromotionsView } from './components/PromotionsView';
 
 const BackOfficeView = lazy(() =>
   import('./components/BackOfficeView').then((m) => ({ default: m.BackOfficeView }))
@@ -155,7 +156,7 @@ export function App() {
 
   const [products, setProducts] = useState<Product[]>(ENRICHED_INITIAL_PRODUCTS);
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
-  const [, setPromotions] = useState<PromotionCampaign[]>(INITIAL_PROMOTIONS);
+  const [promotions, setPromotions] = useState<PromotionCampaign[]>(INITIAL_PROMOTIONS);
   const [pages, setPages] = useState<CmsPage[]>(INITIAL_CMS_PAGES);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
 
@@ -216,12 +217,9 @@ export function App() {
         const isLegacyPlaceholder = (url?: string | null) =>
           !url || url.startsWith('/src/assets/brand/') || url.startsWith('/src/assets/images/');
         const defaultsById = new Map(ENRICHED_INITIAL_PRODUCTS.map((p) => [p.id, p]));
-        const isPromoTag = (tag?: Product['tag']) =>
-          Boolean(tag && (/promo|-\s*\d+\s*%/i.test(tag.fr) || /promo|-\s*\d+\s*%/i.test(tag.en)));
         const upgraded = dbProducts.value.map((p) => {
           const def = defaultsById.get(p.id);
-          const cleanedTag = isPromoTag(p.tag) ? undefined : p.tag;
-          const base: Product = { ...p, salePriceEur: null, tag: cleanedTag };
+          const base: Product = { ...p };
           if (!def?.image?.startsWith('/assets/aistudio/')) return base;
           const upgradeImage = isLegacyPlaceholder(base.image);
           const upgradeLifestyle =
@@ -290,17 +288,11 @@ export function App() {
           remoteSettings.heroSlides && remoteSettings.heroSlides.length > 0
             ? remoteSettings.heroSlides
             : prev.heroSlides,
-        flashPromo: remoteSettings.flashPromo
-          ? { ...remoteSettings.flashPromo, isActive: false }
-          : { ...prev.flashPromo, isActive: false },
+        flashPromo: remoteSettings.flashPromo || prev.flashPromo,
       }));
     }
-    if (dbPromos.status === 'fulfilled' && dbPromos.value.length > 0) {
-      setPromotions(
-        dbPromos.value.filter(
-          (c) => c.id !== 'promo-mocassins-20' && c.id !== 'bienvenue-astrani'
-        )
-      );
+    if (dbPromos.status === 'fulfilled') {
+      setPromotions(dbPromos.value);
     }
     if (dbPages.status === 'fulfilled' && dbPages.value.length > 0) {
       const bySlug = new Map<string, CmsPage>();
@@ -507,6 +499,9 @@ export function App() {
   }, [cart]);
 
   useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = locale;
+    }
     localStorage.setItem(
       STORAGE_PREFS,
       JSON.stringify({
@@ -790,8 +785,19 @@ export function App() {
         onLocaleChange={handleManualLocaleChange}
         currency={currency}
         onCurrencyChange={handleManualCurrencyChange}
-        flashPromoActive={false}
-        flashPromoText={undefined}
+        flashPromoActive={Boolean(settings.flashPromo?.isActive)}
+        flashPromoText={
+          settings.flashPromo?.isActive
+            ? [
+                settings.flashPromo.title?.[locale] || settings.flashPromo.title?.fr,
+                settings.flashPromo.promoCode
+                  ? `Code : ${settings.flashPromo.promoCode}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' — ') || undefined
+            : undefined
+        }
       />
 
       {paymentBanner && (
@@ -1321,7 +1327,19 @@ export function App() {
           />
         )}
 
-        {(route === 'promotions' || route === 'partenaires') && (
+        {route === 'promotions' && (
+          <PromotionsView
+            locale={locale}
+            currency={currency}
+            fxRates={settings.currencyRates}
+            promotions={promotions}
+            products={products}
+            onSelectProduct={handleSelectProduct}
+            onQuickAdd={handleQuickAdd}
+          />
+        )}
+
+        {route === 'partenaires' && (
           <CollectionView
             products={products}
             locale={locale}
@@ -1396,6 +1414,7 @@ export function App() {
           >
             <BackOfficeView
               locale={locale}
+              onLocaleChange={handleManualLocaleChange}
               currency={currency}
               products={products}
               settings={settings}

@@ -36,6 +36,8 @@ export function AnalyticsPanel({
   onRefresh,
 }: AnalyticsPanelProps) {
   const [range, setRange] = useState<RangeKey>('30d');
+  const L = (fr: string, en: string) => (locale === 'fr' ? fr : en);
+  const dateLocale = locale === 'fr' ? 'fr-FR' : 'en-GB';
 
   const cutoffMs = useMemo(() => {
     if (range === 'all') return 0;
@@ -92,7 +94,7 @@ export function AnalyticsPanel({
       d.setHours(0, 0, 0, 0);
       d.setDate(d.getDate() - i);
       const key = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+      const label = d.toLocaleDateString(dateLocale, { day: '2-digit', month: '2-digit' });
       buckets.push({ label, key, views: 0, orders: 0 });
     }
     const map = new Map(buckets.map((b) => [b.key, b]));
@@ -106,7 +108,7 @@ export function AnalyticsPanel({
       if (b) b.orders += 1;
     }
     return buckets;
-  }, [filteredEvents, filteredOrders, range]);
+  }, [filteredEvents, filteredOrders, range, dateLocale]);
 
   const maxDailyViews = Math.max(1, ...dailySeries.map((b) => b.views));
 
@@ -136,9 +138,10 @@ export function AnalyticsPanel({
     };
     for (const e of filteredEvents) {
       if (!e.productId) continue;
+      const matchedProd = products.find((p) => p.id === e.productId);
       const name =
+        (matchedProd ? matchedProd.name[locale] || matchedProd.name.fr : null) ||
         e.productName ||
-        products.find((p) => p.id === e.productId)?.name.fr ||
         e.productId;
       const r = ensure(e.productId, name);
       if (e.type === 'product_view') r.views += 1;
@@ -155,7 +158,7 @@ export function AnalyticsPanel({
     return Array.from(rows.values())
       .sort((a, b) => b.sold * 5 + b.carts * 2 + b.views - (a.sold * 5 + a.carts * 2 + a.views))
       .slice(0, 8);
-  }, [filteredEvents, filteredOrders, products]);
+  }, [filteredEvents, filteredOrders, products, locale]);
 
   const breakdowns = useMemo(() => {
     const localeCounts = { fr: 0, en: 0 };
@@ -186,16 +189,21 @@ export function AnalyticsPanel({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-[30px] text-[#38251A]">Analytiques & Performances</h1>
+          <h1 className="font-display text-[30px] text-[#38251A]">
+            {L('Analytiques & Performances', 'Analytics & Performance')}
+          </h1>
           <p className="text-[13px] text-[#63554A]">
-            Mesures anonymisées enregistrées uniquement après consentement cookies analytiques (RGPD).
+            {L(
+              'Mesures anonymisées enregistrées uniquement après consentement cookies analytiques (RGPD).',
+              'Anonymized metrics recorded only after analytics cookie consent (GDPR).'
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {([
-            ['7d', '7 jours'],
-            ['30d', '30 jours'],
-            ['all', 'Tout'],
+            ['7d', L('7 jours', '7 days')],
+            ['30d', L('30 jours', '30 days')],
+            ['all', L('Tout', 'All')],
           ] as [RangeKey, string][]).map(([key, label]) => (
             <button
               key={key}
@@ -216,7 +224,7 @@ export function AnalyticsPanel({
             disabled={loading}
             className="px-4 py-1.5 rounded-full border border-[#38251A]/15 text-[12.5px] font-medium text-[#38251A] hover:bg-[#EFE8DC] cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'Actualisation…' : 'Actualiser'}
+            {loading ? L('Actualisation…', 'Refreshing…') : L('Actualiser', 'Refresh')}
           </button>
         </div>
       </div>
@@ -224,10 +232,30 @@ export function AnalyticsPanel({
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Pages vues', value: String(stats.pageViews), sub: `${stats.uniqueSessions} sessions`, Icon: Eye },
-          { label: 'Fiches produits vues', value: String(stats.productViews), sub: `${stats.addToCarts} ajouts panier`, Icon: ShoppingBag },
-          { label: 'Chiffre d’affaires', value: formatPrice(stats.revenueEur, currency, locale, currencyRates), sub: `${stats.ordersCount} commandes · panier moy. ${formatPrice(stats.avgOrderEur, currency, locale, currencyRates)}`, Icon: TrendingUp },
-          { label: 'Comptes clients', value: String(users.length), sub: `Conv. panier→cmd : ${stats.convRate}%`, Icon: Users },
+          {
+            label: L('Pages vues', 'Page views'),
+            value: String(stats.pageViews),
+            sub: `${stats.uniqueSessions} ${L('sessions', 'sessions')}`,
+            Icon: Eye,
+          },
+          {
+            label: L('Fiches produits vues', 'Product views'),
+            value: String(stats.productViews),
+            sub: `${stats.addToCarts} ${L('ajouts panier', 'add-to-cart')}`,
+            Icon: ShoppingBag,
+          },
+          {
+            label: L('Chiffre d’affaires', 'Revenue'),
+            value: formatPrice(stats.revenueEur, currency, locale, currencyRates),
+            sub: `${stats.ordersCount} ${L('commandes', 'orders')} · ${L('panier moy.', 'AOV')} ${formatPrice(stats.avgOrderEur, currency, locale, currencyRates)}`,
+            Icon: TrendingUp,
+          },
+          {
+            label: L('Comptes clients', 'Customer accounts'),
+            value: String(users.length),
+            sub: `${L('Conv. panier→cmd', 'Cart→order conv.')} : ${stats.convRate}%`,
+            Icon: Users,
+          },
         ].map(({ label, value, sub, Icon }) => (
           <div key={label} className="bg-cream-soft rounded-2xl p-5 space-y-1.5">
             <div className="flex items-center justify-between text-[#965A2B]">
@@ -245,10 +273,12 @@ export function AnalyticsPanel({
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-[#965A2B]" />
-            <h2 className="font-display text-[22px] text-[#38251A]">Évolution des visites</h2>
+            <h2 className="font-display text-[22px] text-[#38251A]">
+              {L('Évolution des visites', 'Daily traffic')}
+            </h2>
           </div>
           <span className="text-[12px] text-[#63554A]">
-            {filteredEvents.length} événements sur la période
+            {filteredEvents.length} {L('événements sur la période', 'events in period')}
           </span>
         </div>
 
@@ -275,17 +305,25 @@ export function AnalyticsPanel({
           })}
         </div>
         <p className="text-[12px] text-[#63554A]">
-          Entonnoir : {stats.pageViews} pages vues → {stats.productViews} fiches vues → {stats.addToCarts} ajouts panier → {stats.checkoutStarts} départs commande → {stats.ordersCount} commandes.
+          {L(
+            `Entonnoir : ${stats.pageViews} pages vues → ${stats.productViews} fiches vues → ${stats.addToCarts} ajouts panier → ${stats.checkoutStarts} départs commande → ${stats.ordersCount} commandes.`,
+            `Funnel: ${stats.pageViews} page views → ${stats.productViews} product views → ${stats.addToCarts} add-to-cart → ${stats.checkoutStarts} checkout starts → ${stats.ordersCount} orders.`
+          )}
         </p>
       </div>
 
       {/* Top Pages & Top Products */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-cream-soft rounded-3xl p-6 space-y-4">
-          <h2 className="font-display text-[22px] text-[#38251A]">Pages les plus consultées</h2>
+          <h2 className="font-display text-[22px] text-[#38251A]">
+            {L('Pages les plus consultées', 'Top pages')}
+          </h2>
           {topPages.length === 0 ? (
             <p className="text-[13px] text-[#63554A]">
-              Aucune visite enregistrée pour cette période. Les événements s’accumulent dès qu’un visiteur accepte la mesure d’audience.
+              {L(
+                'Aucune visite enregistrée pour cette période. Les événements s’accumulent dès qu’un visiteur accepte la mesure d’audience.',
+                'No visits recorded for this period. Events start accumulating once a visitor accepts analytics cookies.'
+              )}
             </p>
           ) : (
             <div className="space-y-3">
@@ -313,19 +351,23 @@ export function AnalyticsPanel({
         <div className="bg-cream-soft rounded-3xl p-6 space-y-4">
           <div className="flex items-center gap-2">
             <ShoppingCart className="w-4 h-4 text-[#965A2B]" />
-            <h2 className="font-display text-[22px] text-[#38251A]">Performance des modèles</h2>
+            <h2 className="font-display text-[22px] text-[#38251A]">
+              {L('Performance des modèles', 'Product performance')}
+            </h2>
           </div>
           {topProducts.length === 0 ? (
-            <p className="text-[13px] text-[#63554A]">Aucune donnée produit disponible.</p>
+            <p className="text-[13px] text-[#63554A]">
+              {L('Aucune donnée produit disponible.', 'No product data available.')}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[12.5px]">
                 <thead className="text-[11px] uppercase tracking-wider text-[#63554A] border-b border-[#38251A]/10">
                   <tr>
-                    <th className="py-2 font-medium">Modèle</th>
-                    <th className="py-2 font-medium text-right">Vues</th>
-                    <th className="py-2 font-medium text-right">Paniers</th>
-                    <th className="py-2 font-medium text-right">Vendus</th>
+                    <th className="py-2 font-medium">{L('Modèle', 'Model')}</th>
+                    <th className="py-2 font-medium text-right">{L('Vues', 'Views')}</th>
+                    <th className="py-2 font-medium text-right">{L('Paniers', 'Carts')}</th>
+                    <th className="py-2 font-medium text-right">{L('Vendus', 'Sold')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#38251A]/8">
@@ -351,7 +393,9 @@ export function AnalyticsPanel({
       {/* Audience & Orders Breakdown */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-cream-soft rounded-3xl p-6 space-y-3 text-[13px]">
-          <h3 className="font-display text-[20px] text-[#38251A]">Langue des visiteurs</h3>
+          <h3 className="font-display text-[20px] text-[#38251A]">
+            {L('Langue des visiteurs', 'Visitor language')}
+          </h3>
           <div className="space-y-2">
             <div>
               <div className="flex justify-between mb-1">
@@ -385,15 +429,17 @@ export function AnalyticsPanel({
         </div>
 
         <div className="bg-cream-soft rounded-3xl p-6 space-y-3 text-[13px]">
-          <h3 className="font-display text-[20px] text-[#38251A]">Statuts commandes</h3>
+          <h3 className="font-display text-[20px] text-[#38251A]">
+            {L('Statuts commandes', 'Order statuses')}
+          </h3>
           <div className="space-y-1.5">
             {breakdowns.statuses.length === 0 ? (
-              <p className="text-[#63554A]">Aucune commande.</p>
+              <p className="text-[#63554A]">{L('Aucune commande.', 'No orders.')}</p>
             ) : (
               breakdowns.statuses.map(([st, count]) => (
                 <div key={st} className="flex justify-between py-1 border-b border-[#38251A]/6 last:border-0">
                   <span className="text-[#63554A]">
-                    {ORDER_STATUS_LABELS[st as keyof typeof ORDER_STATUS_LABELS]?.fr || st}
+                    {ORDER_STATUS_LABELS[st as keyof typeof ORDER_STATUS_LABELS]?.[locale] || st}
                   </span>
                   <span className="font-semibold tabular-nums text-[#38251A]">{count}</span>
                 </div>
@@ -403,12 +449,16 @@ export function AnalyticsPanel({
         </div>
 
         <div className="bg-cream-soft rounded-3xl p-6 space-y-3 text-[13px]">
-          <h3 className="font-display text-[20px] text-[#38251A]">Pays & Paiements</h3>
+          <h3 className="font-display text-[20px] text-[#38251A]">
+            {L('Pays & Paiements', 'Countries & Payments')}
+          </h3>
           <div className="space-y-1.5">
             {breakdowns.countries.map(([code, count]) => (
               <div key={code} className="flex justify-between py-1 border-b border-[#38251A]/6">
                 <span className="font-mono text-[#38251A]">{code}</span>
-                <span className="font-semibold tabular-nums text-[#38251A]">{count} cmd</span>
+                <span className="font-semibold tabular-nums text-[#38251A]">
+                  {count} {L('cmd', 'ord.')}
+                </span>
               </div>
             ))}
             {breakdowns.payments.map(([pm, count]) => (
@@ -418,7 +468,9 @@ export function AnalyticsPanel({
               </div>
             ))}
             {breakdowns.countries.length === 0 && (
-              <p className="text-[#63554A]">Aucune donnée géographique.</p>
+              <p className="text-[#63554A]">
+                {L('Aucune donnée géographique.', 'No geographic data.')}
+              </p>
             )}
           </div>
         </div>
