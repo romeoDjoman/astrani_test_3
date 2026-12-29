@@ -23,7 +23,7 @@ service cloud.firestore {
     }
     function isAdmin() {
       return isVerified() && (
-        request.auth.token.email == 'cra.djoman@gmail.com' ||
+        request.auth.token.email in ['cra.djoman@gmail.com', 'andrenomeni26@gmail.com', 'kpaulamani@gmail.com'] ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }

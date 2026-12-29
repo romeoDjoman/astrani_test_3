@@ -3,8 +3,8 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
   db,
+  isBootstrappedAdminEmail,
   resendVerificationEmail,
   resetPassword,
   signInWithEmail,
@@ -89,9 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const verified = firebaseUser.emailVerified;
-    let adminFlag =
-      verified &&
-      firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    let adminFlag = verified && isBootstrappedAdminEmail(firebaseUser.email);
 
     if (!adminFlag && verified) {
       try {

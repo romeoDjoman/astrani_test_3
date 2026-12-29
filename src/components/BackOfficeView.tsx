@@ -332,8 +332,8 @@ export function BackOfficeView({
             </h1>
             <p className="text-[14px] text-[#63554A] leading-relaxed">
               {user
-                ? `Connecté en tant que ${user.email}, ce compte ne dispose pas des droits d’administration Firestore. Connectez-vous avec le compte administrateur autorisé (cra.djoman@gmail.com) ou ajoutez votre UID dans la collection admins.`
-                : 'Connectez-vous avec votre compte Google administrateur (cra.djoman@gmail.com) pour gérer le catalogue, les commandes, les promotions et les paramètres Firestore.'}
+                ? `Connecté en tant que ${user.email}, ce compte ne dispose pas des droits d’administration Firestore. Connectez-vous avec un compte Google administrateur autorisé ou demandez l’ajout de votre UID dans la collection admins.`
+                : 'Connectez-vous avec un compte Google administrateur autorisé pour gérer le catalogue, les commandes, les promotions et les paramètres.'}
             </p>
           </div>
           <button

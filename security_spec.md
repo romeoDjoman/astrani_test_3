@@ -9,7 +9,7 @@
 - `PromoCode` documents can be looked up individually (`get`) by exact code ID for checkout validation, never listed/scraped by non-admins.
 - `NewsletterSubscriber` and `ContactMessage` are write-only for public visitors (strictly bounded schema + `createdAt == request.time`) and readable/manageable only by admins.
 - `Product`, `Promotion`, `CmsPage`, and `SiteSettings` are writable solely by admins.
-- Admin privileges require `request.auth.token.email_verified == true` and either the bootstrapped admin email (`cra.djoman@gmail.com`) or an existing `/admins/{uid}` record.
+- Admin privileges require `request.auth.token.email_verified == true` and either a bootstrapped admin email (`cra.djoman@gmail.com`, `andrenomeni26@gmail.com`, `kpaulamani@gmail.com`) or an existing `/admins/{uid}` record.
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. **Unverified Admin Email Spoof**: Token `{ email: "cra.djoman@gmail.com", email_verified: false }` trying to write `/products/p1` -> DENIED.
