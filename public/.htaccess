@@ -34,6 +34,10 @@
     RewriteCond %{HTTPS} off
     RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
+    # Forward Authorization header to PHP (required for authenticated image uploads)
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
     # Do not rewrite API routes to index.html
     RewriteRule ^api/ - [L]
 

@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
+  Loader2,
   Mail,
   Megaphone,
   Menu,
@@ -24,10 +25,12 @@ import {
   ShieldAlert,
   Star,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { uploadProductImageFromDevice } from '../utils/mediaUpload';
 import {
   addAdminInDb,
   deleteCmsPageInDb,
@@ -204,6 +207,7 @@ export function BackOfficeView({
     group: 'collection',
     src: '',
   });
+  const [uploadingSlot, setUploadingSlot] = useState<'image' | 'lifestyle' | 'media' | null>(null);
   const [contentTab, setContentTab] = useState<'home' | 'collection' | 'brand' | 'footer'>('home');
 
   // Product editor state
@@ -399,6 +403,36 @@ export function BackOfficeView({
       fail(err);
     } finally {
       setSyncingPrices(false);
+    }
+  };
+
+  const handleDeviceImageUpload = async (
+    file: File | undefined,
+    target: 'image' | 'lifestyle' | 'media'
+  ) => {
+    if (!file || !user) return;
+    setUploadingSlot(target);
+    setErrorMsg(null);
+    try {
+      const uploadedUrl = await uploadProductImageFromDevice(file, user);
+      if (target === 'image') {
+        setEditingProduct((prev) => (prev ? { ...prev, image: uploadedUrl } : prev));
+        notify('Photo principale importée depuis votre appareil. Cliquez sur « Enregistrer le produit » pour valider.');
+      } else if (target === 'lifestyle') {
+        setEditingProduct((prev) => (prev ? { ...prev, lifestyleImage: uploadedUrl } : prev));
+        notify('Photo portée importée depuis votre appareil. Cliquez sur « Enregistrer le produit » pour valider.');
+      } else {
+        setNewMedia((prev) => ({
+          ...prev,
+          src: uploadedUrl,
+          label: prev.label || file.name.replace(/\.[^.]+$/, '').slice(0, 60),
+        }));
+        notify('Image importée ! Cliquez sur « + Ajouter » pour l’enregistrer dans la médiathèque.');
+      }
+    } catch (err) {
+      fail(err);
+    } finally {
+      setUploadingSlot(null);
     }
   };
 
@@ -1034,8 +1068,8 @@ export function BackOfficeView({
                       </button>
                     </div>
 
-                    {/* Live Studio & Lifestyle Preview */}
-                    <div className="flex flex-wrap items-center gap-4">
+                    {/* Live Studio & Lifestyle Preview + Device Upload */}
+                    <div className="flex flex-wrap items-start gap-6">
                       <div className="flex items-center gap-3">
                         <div className="w-20 h-20 rounded-2xl overflow-hidden bg-bone shrink-0">
                           {editingProduct.image ? (
@@ -1051,31 +1085,91 @@ export function BackOfficeView({
                             </div>
                           )}
                         </div>
-                        <div className="text-[12px] text-[#63554A]">
-                          <p className="font-medium text-[#38251A]">Photo principale</p>
-                          <p className="font-mono text-[11px] truncate max-w-[200px]">
+                        <div className="text-[12px] text-[#63554A] space-y-1.5">
+                          <p className="font-medium text-[#38251A]">Photo principale (studio)</p>
+                          <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#38251A] text-[#FAF6EE] text-[12px] font-medium hover:bg-[#965A2B] transition-colors cursor-pointer">
+                            {uploadingSlot === 'image' ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {uploadingSlot === 'image' ? 'Envoi…' : 'Importer depuis l’appareil'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/*"
+                              className="hidden"
+                              disabled={uploadingSlot !== null}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                void handleDeviceImageUpload(file, 'image');
+                              }}
+                            />
+                          </label>
+                          <p className="font-mono text-[10.5px] truncate max-w-[220px]">
                             {editingProduct.image || '—'}
                           </p>
                         </div>
                       </div>
-                      {editingProduct.lifestyleImage && (
-                        <div className="flex items-center gap-3">
-                          <div className="w-20 h-20 rounded-2xl overflow-hidden bg-bone shrink-0">
+
+                      <div className="flex items-center gap-3">
+                        <div className="w-20 h-20 rounded-2xl overflow-hidden bg-bone shrink-0">
+                          {editingProduct.lifestyleImage ? (
                             <img
                               src={editingProduct.lifestyleImage}
                               alt="Portée"
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
-                          </div>
-                          <div className="text-[12px] text-[#63554A]">
-                            <p className="font-medium text-[#38251A]">Photo portée</p>
-                            <p className="font-mono text-[11px] truncate max-w-[200px]">
-                              {editingProduct.lifestyleImage}
-                            </p>
-                          </div>
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[#63554A] text-[11px] text-center px-1">
+                              Optionnelle
+                            </div>
+                          )}
                         </div>
-                      )}
+                        <div className="text-[12px] text-[#63554A] space-y-1.5">
+                          <p className="font-medium text-[#38251A]">Photo portée / lifestyle</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#38251A]/20 bg-white text-[#38251A] text-[12px] font-medium hover:bg-[#EFE8DC] transition-colors cursor-pointer">
+                              {uploadingSlot === 'lifestyle' ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {uploadingSlot === 'lifestyle' ? 'Envoi…' : 'Importer'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/*"
+                                className="hidden"
+                                disabled={uploadingSlot !== null}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  void handleDeviceImageUpload(file, 'lifestyle');
+                                }}
+                              />
+                            </label>
+                            {editingProduct.lifestyleImage && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingProduct({ ...editingProduct, lifestyleImage: '' })
+                                }
+                                className="px-2.5 py-1.5 rounded-full text-[11.5px] text-[#63554A] hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                Retirer
+                              </button>
+                            )}
+                          </div>
+                          <p className="font-mono text-[10.5px] truncate max-w-[220px]">
+                            {editingProduct.lifestyleImage || '—'}
+                          </p>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-[13px]">
@@ -1849,12 +1943,36 @@ export function BackOfficeView({
                       <option value="marque">Identité</option>
                       <option value="studio">Studio</option>
                     </select>
-                    <input
-                      placeholder="URL de l’image (https://...)"
-                      value={newMedia.src}
-                      onChange={(e) => setNewMedia({ ...newMedia, src: e.target.value })}
-                      className="sm:col-span-5 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-mono"
-                    />
+                    <div className="sm:col-span-5 flex items-center gap-2">
+                      <input
+                        placeholder="URL de l’image ou importer →"
+                        value={newMedia.src}
+                        onChange={(e) => setNewMedia({ ...newMedia, src: e.target.value })}
+                        className="flex-1 min-w-0 rounded-xl border border-[#38251A]/15 bg-white px-3 py-2 font-mono"
+                      />
+                      <label
+                        title="Importer depuis l’appareil"
+                        className="inline-flex items-center gap-1.5 shrink-0 px-3 py-2 rounded-xl border border-[#38251A]/20 bg-white text-[#38251A] font-medium hover:bg-[#EFE8DC] cursor-pointer"
+                      >
+                        {uploadingSlot === 'media' ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Upload className="w-4 h-4" />
+                        )}
+                        <span className="hidden sm:inline">Appareil</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/*"
+                          className="hidden"
+                          disabled={uploadingSlot !== null}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleDeviceImageUpload(file, 'media');
+                          }}
+                        />
+                      </label>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {

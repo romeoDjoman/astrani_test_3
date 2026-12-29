@@ -1321,6 +1321,177 @@ async function createServer() {
     }
   });
 
+  // Authenticated admin image upload (dev/Node preview mirror of public/api/upload-image.php)
+  const FIREBASE_PROJECT_ID = 'firm-result-098sv';
+  const FIRESTORE_DB_ID = 'ai-studio-astrani-5cc325df-f54a-456d-b2e3-c8ebd8ec277f';
+  const ALLOWED_ADMIN_EMAILS = new Set([
+    'cra.djoman@gmail.com',
+    'andrenomeni26@gmail.com',
+    'kpaulamani@gmail.com',
+  ]);
+  let cachedGoogleCerts: { certs: Record<string, string>; fetchedAt: number } | null = null;
+
+  const base64UrlDecode = (input: string): Buffer => {
+    const pad = input.length % 4;
+    const padded = pad ? input + '='.repeat(4 - pad) : input;
+    return Buffer.from(padded.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  };
+
+  const verifyFirebaseIdToken = async (jwt: string): Promise<Record<string, unknown> | null> => {
+    const parts = jwt.split('.');
+    if (parts.length !== 3) return null;
+    const [headerB64, payloadB64, sigB64] = parts;
+    let header: { alg?: string; kid?: string };
+    let payload: Record<string, unknown>;
+    try {
+      header = JSON.parse(base64UrlDecode(headerB64).toString('utf8'));
+      payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8'));
+    } catch {
+      return null;
+    }
+    if (header.alg !== 'RS256' || !header.kid) return null;
+
+    if (!cachedGoogleCerts || Date.now() - cachedGoogleCerts.fetchedAt > 3600_000) {
+      const resp = await fetch(
+        'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+      );
+      if (!resp.ok) return null;
+      const certs = (await resp.json()) as Record<string, string>;
+      cachedGoogleCerts = { certs, fetchedAt: Date.now() };
+    }
+    const cert = cachedGoogleCerts.certs[header.kid];
+    if (!cert) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    if (!verifier.verify(cert, base64UrlDecode(sigB64))) return null;
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+    if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 60) return null;
+    if (typeof payload.sub !== 'string' || !payload.sub) return null;
+    return payload;
+  };
+
+  const detectImageExtension = (buf: Buffer): 'jpg' | 'png' | 'webp' | null => {
+    if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return 'jpg';
+    }
+    if (
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    ) {
+      return 'png';
+    }
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    ) {
+      return 'webp';
+    }
+    return null;
+  };
+
+  const extractMultipartFile = (rawBody: Buffer, contentType: string): Buffer | null => {
+    const match = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+    const boundary = match?.[1] || match?.[2];
+    if (!boundary) return null;
+    const delimiter = Buffer.from(`--${boundary}`);
+    const headerEndMarker = Buffer.from('\r\n\r\n');
+    let offset = rawBody.indexOf(delimiter);
+    while (offset !== -1) {
+      const partStart = offset + delimiter.length;
+      if (rawBody.subarray(partStart, partStart + 2).toString('ascii') === '--') break;
+      const nextBoundary = rawBody.indexOf(delimiter, partStart);
+      if (nextBoundary === -1) break;
+      const part = rawBody.subarray(partStart, nextBoundary);
+      const headerEnd = part.indexOf(headerEndMarker);
+      if (headerEnd !== -1) {
+        const headersText = part.subarray(0, headerEnd).toString('utf8');
+        if (/name="file"/i.test(headersText)) {
+          let fileBytes = part.subarray(headerEnd + headerEndMarker.length);
+          if (fileBytes.length >= 2 && fileBytes[fileBytes.length - 2] === 0x0d && fileBytes[fileBytes.length - 1] === 0x0a) {
+            fileBytes = fileBytes.subarray(0, fileBytes.length - 2);
+          }
+          return fileBytes;
+        }
+      }
+      offset = nextBoundary;
+    }
+    return null;
+  };
+
+  const handleImageUpload = async (req: Request, res: Response) => {
+    const authHeader = String(req.headers.authorization || '');
+    const tokenMatch = authHeader.match(/^Bearer\s+([A-Za-z0-9\-_.]+)$/);
+    if (!tokenMatch) {
+      res.status(401).json({ error: 'Authentification administrateur requise.' });
+      return;
+    }
+    const token = tokenMatch[1];
+    const claims = await verifyFirebaseIdToken(token).catch(() => null);
+    if (!claims) {
+      res.status(401).json({ error: 'Session expirée ou invalide. Reconnectez-vous au back-office.' });
+      return;
+    }
+
+    const email = String(claims.email || '').trim().toLowerCase();
+    const uid = String(claims.sub || '');
+    let isAuthorizedAdmin = claims.email_verified === true && ALLOWED_ADMIN_EMAILS.has(email);
+    if (!isAuthorizedAdmin && claims.email_verified === true && /^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+      const checkResp = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DB_ID}/documents/admins/${encodeURIComponent(uid)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      ).catch(() => null);
+      isAuthorizedAdmin = Boolean(checkResp?.ok);
+    }
+    if (!isAuthorizedAdmin) {
+      res.status(403).json({ error: 'Droits administrateur insuffisants pour importer une photo.' });
+      return;
+    }
+
+    const contentType = String(req.headers['content-type'] || '');
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const fileBuf = extractMultipartFile(rawBody, contentType);
+    if (!fileBuf || fileBuf.length === 0) {
+      res.status(400).json({ error: 'Aucun fichier image reçu.' });
+      return;
+    }
+    if (fileBuf.length > 5 * 1024 * 1024) {
+      res.status(400).json({ error: 'Image trop volumineuse (maximum 5 Mo).' });
+      return;
+    }
+    const ext = detectImageExtension(fileBuf);
+    if (!ext) {
+      res.status(400).json({ error: 'Format d’image invalide (JPEG, PNG ou WebP uniquement).' });
+      return;
+    }
+
+    const uploadDir = path.resolve(__dirname, 'public', 'uploads');
+    fs.mkdirSync(uploadDir, { recursive: true });
+    const filename = `astrani-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(uploadDir, filename), fileBuf);
+    res.status(200).json({ url: `/uploads/${filename}`, filename });
+  };
+
+  app.post(
+    ['/api/upload-image', '/api/upload-image.php'],
+    express.raw({ type: 'multipart/form-data', limit: '6mb' }),
+    handleImageUpload
+  );
+  app.use('/uploads', express.static(path.resolve(__dirname, 'public', 'uploads')));
+
   app.get('/api/download/favicon', (_req: Request, res: Response) => {
     const candidates = [
       path.resolve(__dirname, 'public', 'favicon-astrani-compressed.png'),
@@ -1512,6 +1683,7 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    app.use('/uploads', express.static(path.resolve(__dirname, 'public', 'uploads')));
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
