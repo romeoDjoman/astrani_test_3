@@ -45,6 +45,7 @@ import {
   savePendingPaymentMeta,
   sendOrderConfirmationEmailOnce,
 } from '../utils/paymentFlow';
+import { fetchPaymentApi } from '../utils/paymentApi';
 import { AuthFormPanel } from './AuthFormPanel';
 
 interface CartCheckoutDrawerProps {
@@ -199,15 +200,20 @@ export function CartCheckoutDrawer({
 
   useEffect(() => {
     if (open) {
-      fetch('/api/payments/status')
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data) {
+      fetchPaymentApi<{
+        stripeConfigured?: boolean;
+        stripeMode?: 'live' | 'test' | 'unconfigured';
+        cinetpayConfigured?: boolean;
+      }>('/api/payments/status.php', '/api/payments/status')
+        .then(({ ok, data }) => {
+          if (ok && data && typeof data === 'object') {
             setGatewayStatus({
               stripeConfigured: Boolean(data.stripeConfigured),
               stripeMode: data.stripeMode || 'unconfigured',
               cinetpayConfigured: Boolean(data.cinetpayConfigured),
             });
+          } else {
+            setGatewayStatus(null);
           }
         })
         .catch(() => setGatewayStatus(null));
@@ -391,7 +397,12 @@ export function CartCheckoutDrawer({
 
       // 1. Initialize secure server-side CinetPay session (Mobile Money)
       let nextSession: typeof paymentSession = null;
-      const res = await fetch('/api/payments/cinetpay/init', {
+      const { ok: initOk, data } = await fetchPaymentApi<{
+        paymentUrl?: string;
+        transactionId?: string;
+        amountXof?: number;
+        error?: string;
+      }>('/api/payments/cinetpay-init.php', '/api/payments/cinetpay/init', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -410,8 +421,7 @@ export function CartCheckoutDrawer({
           shippingEur,
         }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.paymentUrl) {
+      if (initOk && data.paymentUrl) {
         nextSession = {
           provider: 'cinetpay',
           method: selectedPay.id,
@@ -424,8 +434,8 @@ export function CartCheckoutDrawer({
         setSubmitError(
           data.error ||
             (locale === 'fr'
-              ? 'Session CinetPay indisponible.'
-              : 'CinetPay session unavailable.')
+              ? 'Service de paiement CinetPay indisponible sur le serveur. Veuillez réessayer dans un instant.'
+              : 'CinetPay payment service is currently unavailable on the server. Please try again shortly.')
         );
         return;
       }
@@ -492,12 +502,15 @@ export function CartCheckoutDrawer({
     setPaymentSession((prev) => (prev ? { ...prev, verified: 'checking' } : prev));
     try {
       if (paymentSession.provider === 'cinetpay' && paymentSession.transactionId) {
-        const res = await fetch('/api/payments/cinetpay/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ transactionId: paymentSession.transactionId }),
-        });
-        const data = await res.json().catch(() => ({}));
+        const { data } = await fetchPaymentApi<{ paid?: boolean }>(
+          '/api/payments/cinetpay-verify.php',
+          '/api/payments/cinetpay/verify',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transactionId: paymentSession.transactionId }),
+          }
+        );
         if (data.paid && createdOrder) {
           const updated: OrderRecord = { ...createdOrder, status: 'paid' };
           if (createdOrder.userId === 'guest') {

@@ -42,6 +42,7 @@ import {
   readPendingPaymentMeta,
   sendOrderConfirmationEmailOnce,
 } from './utils/paymentFlow';
+import { fetchPaymentApi } from './utils/paymentApi';
 import { applyRouteSeo, buildPathForRoute, parseLocationToRoute } from './utils/seo';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -423,13 +424,16 @@ export function App() {
           })
         );
     } else if (paymentState === 'success' && provider === 'cinetpay' && txId) {
-      fetch('/api/payments/cinetpay/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transactionId: txId }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
+      fetchPaymentApi<{ paid?: boolean }>(
+        '/api/payments/cinetpay-verify.php',
+        '/api/payments/cinetpay/verify',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transactionId: txId }),
+        }
+      )
+        .then(({ data }) => {
           if (data.paid) {
             finalizeVerifiedPayment(ref, 'cinetpay', txId);
           } else {

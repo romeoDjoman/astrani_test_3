@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { uploadProductImageFromDevice } from '../utils/mediaUpload';
+import { fetchPaymentApi } from '../utils/paymentApi';
 import {
   addAdminInDb,
   adjustStockForOrderInDb,
@@ -367,14 +368,20 @@ export function BackOfficeView({
   useEffect(() => {
     if (isAdmin) {
       void loadAdminData();
-      fetch('/api/payments/status')
-        .then((r) => {
-          const ct = r.headers.get('content-type') || '';
-          return r.ok && ct.includes('application/json') ? r.json() : null;
-        })
-        .then((data) => {
-          if (data && typeof data === 'object') setGatewayStatus(data);
-          else setGatewayStatus(null);
+      fetchPaymentApi<{
+        stripeConfigured: boolean;
+        stripeMode: 'live' | 'test' | 'unconfigured';
+        stripeWebhookConfigured: boolean;
+        cinetpayConfigured: boolean;
+        cinetpayMode?: 'live' | 'test' | 'unconfigured';
+        cinetpayWebhookSecretConfigured: boolean;
+      }>('/api/payments/status.php', '/api/payments/status')
+        .then(({ ok, data }) => {
+          if (ok && data && typeof data === 'object' && 'cinetpayConfigured' in data) {
+            setGatewayStatus(data);
+          } else {
+            setGatewayStatus(null);
+          }
         })
         .catch(() => setGatewayStatus(null));
     }
